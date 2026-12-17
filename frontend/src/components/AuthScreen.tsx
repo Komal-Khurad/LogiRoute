@@ -1,0 +1,261 @@
+import { useState } from 'react';
+import type { FormEvent } from 'react';
+import { motion } from 'framer-motion';
+import {
+  ArrowRight,
+  Building2,
+  Check,
+  Eye,
+  EyeOff,
+  PackageCheck,
+  ShieldCheck,
+  Truck,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { UserRole } from '../context/FleetContext';
+import { IsometricRouteGraphic, LogiRouteLogo } from './BrandVisuals';
+
+interface AuthScreenProps {
+  onLogin: (email: string, role: UserRole) => void;
+  onSignup: (name: string, email: string, role: UserRole) => void;
+  onDemo: (role: UserRole) => void;
+}
+
+type AuthMode = 'SIGN_IN' | 'SIGN_UP';
+
+interface RoleOption {
+  role: UserRole;
+  title: string;
+  description: string;
+  icon: LucideIcon;
+}
+
+const ROLE_OPTIONS: RoleOption[] = [
+  {
+    role: 'MANAGER',
+    title: 'Dispatch Manager',
+    description: 'Plan routes and keep the fleet moving.',
+    icon: Building2,
+  },
+  {
+    role: 'DRIVER',
+    title: 'Delivery Driver',
+    description: 'Manage your shift and complete stops.',
+    icon: Truck,
+  },
+  {
+    role: 'CUSTOMER',
+    title: 'Customer / Merchant',
+    description: 'Book a delivery and follow it live.',
+    icon: PackageCheck,
+  },
+];
+
+const DEMO_BUTTONS: Array<{ role: UserRole; label: string }> = [
+  { role: 'MANAGER', label: 'Enter as Manager' },
+  { role: 'DRIVER', label: 'Enter as Driver (Rohan)' },
+  { role: 'CUSTOMER', label: 'Enter as Customer' },
+];
+
+export function AuthScreen({ onLogin, onSignup, onDemo }: AuthScreenProps) {
+  const [mode, setMode] = useState<AuthMode>('SIGN_IN');
+  const [role, setRole] = useState<UserRole>('MANAGER');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (mode === 'SIGN_IN') {
+      onLogin(email, role);
+    } else {
+      onSignup(name, email, role);
+    }
+  };
+
+  return (
+    <main className="auth-page">
+      <section className="auth-story">
+        <div className="auth-story__brand">
+          <LogiRouteLogo />
+          <span className="auth-story__tag"><ShieldCheck size={14} /> DISPATCH, WITH CLARITY</span>
+        </div>
+        <div className="auth-story__content">
+          <motion.div
+            className="auth-story__copy"
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55 }}
+          >
+            <span className="auth-eyebrow"><span /> THE LAST MILE, MADE VISIBLE</span>
+            <h1>Every delivery<br />has a <em>clearer route.</em></h1>
+            <p>
+              One thoughtful workspace for the people who plan, deliver, and depend on every
+              shipment.
+            </p>
+          </motion.div>
+          <motion.div
+            className="auth-art"
+            initial={{ opacity: 0, scale: 0.94, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.7, delay: 0.1 }}
+          >
+            <IsometricRouteGraphic />
+          </motion.div>
+          <div className="auth-story__footer">
+            <div className="auth-story__avatars" aria-hidden="true">
+              <span>RK</span><span>AD</span><span>KP</span>
+            </div>
+            <span>Designed for dispatch teams that keep Pune moving.</span>
+          </div>
+        </div>
+        <span className="auth-story__decoration auth-story__decoration--one" />
+        <span className="auth-story__decoration auth-story__decoration--two" />
+      </section>
+
+      <section className="auth-panel">
+        <div className="auth-panel__mobile-brand"><LogiRouteLogo /></div>
+        <div className="auth-panel__topline">
+          <span>{mode === 'SIGN_IN' ? 'Already part of the route?' : 'Have an account?'}</span>
+          <button
+            type="button"
+            className="auth-text-button"
+            onClick={() => setMode((current) => current === 'SIGN_IN' ? 'SIGN_UP' : 'SIGN_IN')}
+          >
+            {mode === 'SIGN_IN' ? 'Create account' : 'Sign in'}
+          </button>
+        </div>
+
+        <motion.div
+          className="auth-form-wrap"
+          key={mode}
+          initial={{ opacity: 0, x: 12 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.28 }}
+        >
+          <div className="auth-heading">
+            <span className="auth-heading__icon"><PackageCheck size={20} /></span>
+            <span className="auth-eyebrow">YOUR LOGISTICS WORKSPACE</span>
+            <h2>{mode === 'SIGN_IN' ? 'Welcome back.' : 'Let’s get moving.'}</h2>
+            <p>
+              {mode === 'SIGN_IN'
+                ? 'Sign in to see the day’s deliveries take shape.'
+                : 'Create your account and choose your LogiRoute workspace.'}
+            </p>
+          </div>
+
+          <form className="auth-form" onSubmit={handleSubmit}>
+            {mode === 'SIGN_UP' && (
+              <label className="field-label">
+                Your name
+                <input
+                  type="text"
+                  name="name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="e.g. Alex Morgan"
+                  autoComplete="name"
+                  required
+                />
+              </label>
+            )}
+            <label className="field-label">
+              Work email
+              <input
+                type="email"
+                name="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@company.com"
+                autoComplete="email"
+                required
+              />
+            </label>
+            <label className="field-label">
+              Password
+              <span className="password-field">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  placeholder={mode === 'SIGN_IN' ? 'Enter any demo password' : 'Create a password'}
+                  autoComplete={mode === 'SIGN_IN' ? 'current-password' : 'new-password'}
+                  minLength={4}
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword((current) => !current)}
+                >
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </span>
+            </label>
+
+            <fieldset className="role-selector">
+              <legend>Choose your role</legend>
+              <div className="role-selector__grid">
+                {ROLE_OPTIONS.map(({ role: optionRole, title, description, icon: Icon }) => (
+                  <motion.button
+                    className={`role-card${role === optionRole ? ' role-card--selected' : ''}`}
+                    key={optionRole}
+                    type="button"
+                    aria-pressed={role === optionRole}
+                    onClick={() => setRole(optionRole)}
+                    whileHover={{ y: -2, rotateX: 2 }}
+                    whileTap={{ scale: 0.98 }}
+                    transition={{ type: 'spring', stiffness: 280, damping: 20 }}
+                  >
+                    <span className="role-card__icon"><Icon size={17} /></span>
+                    <span className="role-card__copy">
+                      <strong>{title}</strong>
+                      <small>{description}</small>
+                    </span>
+                    {role === optionRole && <span className="role-card__check"><Check size={12} /></span>}
+                  </motion.button>
+                ))}
+              </div>
+            </fieldset>
+
+            <button className="auth-submit" type="submit">
+              {mode === 'SIGN_IN' ? 'Sign in to LogiRoute' : 'Create my account'}
+              <ArrowRight size={17} />
+            </button>
+            <p className="auth-demo-note">
+              Demo workspace only — credentials are not sent to a server.
+            </p>
+          </form>
+        </motion.div>
+
+        <div className="instant-demo">
+          <div className="instant-demo__heading">
+            <span className="instant-demo__spark"><span /><span /><span /></span>
+            <div>
+              <strong>Instant Demo Access</strong>
+              <small>Skip the form and explore a live role.</small>
+            </div>
+          </div>
+          <div className="instant-demo__buttons">
+            {DEMO_BUTTONS.map(({ role: demoRole, label }) => (
+              <button
+                className="instant-demo__button"
+                key={demoRole}
+                type="button"
+                onClick={() => onDemo(demoRole)}
+              >
+                {label}
+                <ArrowRight size={14} />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="auth-panel__legal">
+          <span>© 2026 LogiRoute</span>
+          <span>Thoughtful delivery operations.</span>
+        </div>
+      </section>
+    </main>
+  );
+}

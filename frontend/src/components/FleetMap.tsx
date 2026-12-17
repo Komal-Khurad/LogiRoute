@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useRef } from 'react';
 import { divIcon } from 'leaflet';
-import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet';
-import type { Driver } from '../types/fleet';
+import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
+import type { Coordinates, Driver } from '../types/fleet';
 
 interface FleetMapProps {
   drivers: Driver[];
   selectedDriverId?: string;
   onSelectDriver?: (driverId: string) => void;
+  onMapClick?: (coordinates: Coordinates) => void;
+  draftLocation?: Coordinates;
 }
 
 interface CameraControllerProps {
@@ -29,6 +31,13 @@ function CameraController({ driverId, center }: CameraControllerProps) {
   return null;
 }
 
+function MapClickCapture({ onMapClick }: { onMapClick?: (coordinates: Coordinates) => void }) {
+  useMapEvents({
+    click: (event) => onMapClick?.({ lat: event.latlng.lat, lng: event.latlng.lng }),
+  });
+  return null;
+}
+
 function driverMarkerIcon(isSelected: boolean, isActive: boolean) {
   return divIcon({
     className: 'leaflet-div-icon logiroute-driver-icon',
@@ -48,7 +57,22 @@ function stopMarkerIcon(sequence: number, status: string) {
   });
 }
 
-export default function FleetMap({ drivers, selectedDriverId, onSelectDriver }: FleetMapProps) {
+function draftMarkerIcon() {
+  return divIcon({
+    className: 'leaflet-div-icon logiroute-stop-icon',
+    html: '<span class="draft-pin"><span>NEW</span></span>',
+    iconSize: [36, 42],
+    iconAnchor: [18, 38],
+  });
+}
+
+export default function FleetMap({
+  drivers,
+  selectedDriverId,
+  onSelectDriver,
+  onMapClick,
+  draftLocation,
+}: FleetMapProps) {
   const selectedDriver = drivers.find((driver) => driver.id === selectedDriverId);
   const selectedCenter: [number, number] = selectedDriver
     ? [selectedDriver.currentLocation.lat, selectedDriver.currentLocation.lng]
@@ -64,11 +88,15 @@ export default function FleetMap({ drivers, selectedDriverId, onSelectDriver }: 
         className="dispatch-map__leaflet"
       >
         <CameraController driverId={selectedDriverId} center={selectedCenter} />
+        <MapClickCapture onMapClick={onMapClick} />
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
         />
+        {draftLocation && (
+          <Marker position={[draftLocation.lat, draftLocation.lng]} icon={draftMarkerIcon()} />
+        )}
         {drivers.map((driver) => {
           const isSelected = driver.id === selectedDriverId;
           const routePath: [number, number][] = [

@@ -1,0 +1,487 @@
+import { lazy, Suspense, useState } from 'react';
+import type { FormEvent } from 'react';
+import {
+  ArrowUpRight,
+  Check,
+  Clock3,
+  Fuel,
+  MapPin,
+  PackageCheck,
+  Plus,
+  Route,
+  Sparkles,
+  Truck,
+  UsersRound,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import type { Coordinates, Driver } from '../types/fleet';
+import { useFleet } from '../context/FleetContext';
+import type { CreateShipmentInput, UnassignedOrder } from '../context/FleetContext';
+import FleetMap from '../components/FleetMap';
+import { TiltMetricCard } from '../components/TiltMetricCard';
+
+const FuelEfficiencyChart = lazy(() => import('../components/FuelEfficiencyChart'));
+
+interface ShipmentFormState {
+  customerName: string;
+  customerPhone: string;
+  pickupAddress: string;
+  dropoffAddress: string;
+  packageWeightKg: string;
+  priority: 'Priority' | 'Standard';
+  coordinates: Coordinates;
+}
+
+const INITIAL_FORM: ShipmentFormState = {
+  customerName: '',
+  customerPhone: '',
+  pickupAddress: 'Hinjawadi Phase 1, Pune',
+  dropoffAddress: '',
+  packageWeightKg: '2.0',
+  priority: 'Standard',
+  coordinates: { lat: 18.5913, lng: 73.7389 },
+};
+
+function distanceBetween(a: Coordinates, b: Coordinates) {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const lat = radians(b.lat - a.lat);
+  const lng = radians(b.lng - a.lng);
+  const value =
+    Math.sin(lat / 2) ** 2 +
+    Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(lng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
+}
+
+function stopProgress(driver: Driver) {
+  if (!driver.stops.length) return 0;
+  return Math.round(
+    (driver.stops.filter((stop) => stop.status === 'DELIVERED').length / driver.stops.length) * 100,
+  );
+}
+
+function bestDriver(order: UnassignedOrder, drivers: Driver[]) {
+  return drivers
+    .filter((driver) => driver.status !== 'OFFLINE')
+    .slice()
+    .sort(
+      (a, b) =>
+        distanceBetween(a.currentLocation, order.coordinates) -
+        distanceBetween(b.currentLocation, order.coordinates),
+    )[0];
+}
+
+export function ManagerDashboard() {
+  const {
+    drivers,
+    unassignedOrders,
+    shipments,
+    assignOrderToDriver,
+    createShipment,
+  } = useFleet();
+  const [selectedDriverId, setSelectedDriverId] = useState('drv-1');
+  const [selectedAssignments, setSelectedAssignments] = useState<Record<string, string>>({});
+  const [isShipmentModalOpen, setIsShipmentModalOpen] = useState(false);
+  const [isPinMode, setIsPinMode] = useState(false);
+  const [form, setForm] = useState<ShipmentFormState>(INITIAL_FORM);
+  const [notice, setNotice] = useState('');
+  const selectedDriver = drivers.find((driver) => driver.id === selectedDriverId) ?? drivers[0];
+  const activeDrivers = drivers.filter((driver) => driver.status === 'ACTIVE').length;
+  const deliveredStops = drivers.reduce(
+    (total, driver) => total + driver.stops.filter((stop) => stop.status === 'DELIVERED').length,
+    0,
+  );
+  const totalStops = drivers.reduce((total, driver) => total + driver.stops.length, 0);
+  const activeShipments = shipments.filter((shipment) => shipment.status !== 'DELIVERED').length;
+
+  const assignSmart = (order: UnassignedOrder) => {
+    const driver = bestDriver(order, drivers);
+    if (!driver || !assignOrderToDriver(order.id, driver.id)) {
+      setNotice('No available driver could be assigned to this shipment.');
+      return;
+    }
+    setSelectedDriverId(driver.id);
+    setNotice(`${order.customerName} assigned to ${driver.name}.`);
+  };
+
+  const assignSelectedDriver = (order: UnassignedOrder) => {
+    const driverId = selectedAssignments[order.id] ?? bestDriver(order, drivers)?.id;
+    if (!driverId || !assignOrderToDriver(order.id, driverId)) {
+      setNotice('Choose an available driver before assigning this shipment.');
+      return;
+    }
+    const driver = drivers.find((candidate) => candidate.id === driverId);
+    if (driver) setSelectedDriverId(driver.id);
+    setNotice(`${order.customerName} assigned to ${driver?.name ?? 'the selected driver'}.`);
+  };
+
+  const handleMapPin = (coordinates: Coordinates) => {
+    setForm((current) => ({ ...current, coordinates }));
+    setIsPinMode(false);
+    setIsShipmentModalOpen(true);
+  };
+
+  const submitShipment = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const input: CreateShipmentInput = {
+      customerName: form.customerName.trim(),
+      customerPhone: form.customerPhone.trim(),
+      pickupAddress: form.pickupAddress.trim(),
+      dropoffAddress: form.dropoffAddress.trim(),
+      pickupCoordinates: { lat: 18.5913, lng: 73.7389 },
+      coordinates: form.coordinates,
+      packageWeightKg: Number(form.packageWeightKg),
+      priority: form.priority,
+    };
+    const shipment = createShipment(input);
+    setIsShipmentModalOpen(false);
+    setForm(INITIAL_FORM);
+    setNotice(`Shipment #${shipment.id} added to the unassigned queue.`);
+  };
+
+  return (
+    <main className="dashboard role-dashboard manager-dashboard">
+      <header className="page-heading role-page-heading">
+        <div>
+          <div className="page-heading__eyebrow"><span className="live-indicator" /> DISPATCH CONTROL TOWER / PUNE</div>
+          <h1>Good morning, <span>Alex.</span></h1>
+          <p>Every route, driver, and delivery — clearly in view.</p>
+        </div>
+        <div className="page-heading__actions">
+          <button className="button button--primary" type="button" onClick={() => setIsShipmentModalOpen(true)}>
+            <Plus size={16} /> New shipment
+          </button>
+        </div>
+      </header>
+
+      <div className="sr-only" aria-live="polite">{notice}</div>
+
+      <section className="metrics-grid" aria-label="Dispatch key metrics">
+        <TiltMetricCard
+          label="Drivers on route"
+          value={`${String(activeDrivers).padStart(2, '0')} / ${String(drivers.length).padStart(2, '0')}`}
+          detail="fleet availability"
+          icon={UsersRound}
+          tone="emerald"
+          trend={[36, 44, 40, 58, 52, 72, 81]}
+          index={0}
+        />
+        <TiltMetricCard
+          label="Stops completed"
+          value={`${String(deliveredStops).padStart(2, '0')} / ${String(totalStops).padStart(2, '0')}`}
+          detail="across active routes"
+          icon={PackageCheck}
+          tone="orange"
+          trend={[18, 30, 28, 47, 54, 68, 76]}
+          index={1}
+        />
+        <TiltMetricCard
+          label="Awaiting assignment"
+          value={String(unassignedOrders.length).padStart(2, '0')}
+          detail={`${activeShipments} shipments in progress`}
+          icon={Route}
+          tone="amber"
+          trend={[54, 47, 50, 37, 45, 28, 22]}
+          index={2}
+        />
+        <TiltMetricCard
+          label="Fleet fuel efficiency"
+          value="8.5 km/L"
+          detail="0.3 above fleet goal"
+          icon={Fuel}
+          tone="sand"
+          trend={[54, 48, 62, 57, 72, 69, 87]}
+          index={3}
+        />
+      </section>
+
+      <section className="operations-grid manager-operations">
+        <motion.section
+          className="panel map-panel"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4 }}
+          aria-labelledby="manager-map-title"
+        >
+          <div className="panel-heading map-panel__heading">
+            <div className="panel-heading__copy">
+              <div className="panel-kicker"><span className="live-indicator" /> FLEET TELEMETRY</div>
+              <h2 id="manager-map-title">Routes in motion</h2>
+              <p>Click a driver to follow their route. Click the map to place a new stop.</p>
+            </div>
+            <button
+              className={`button button--small ${isPinMode ? 'button--primary' : 'button--quiet'}`}
+              type="button"
+              onClick={() => {
+                setIsShipmentModalOpen(false);
+                setIsPinMode((current) => !current);
+              }}
+            >
+              <MapPin size={14} /> {isPinMode ? 'Click map to pin' : 'Drop a pin'}
+            </button>
+          </div>
+          <div className={`map-frame manager-map-frame${isPinMode ? ' manager-map-frame--pin-mode' : ''}`}>
+            <FleetMap
+              drivers={drivers}
+              selectedDriverId={selectedDriverId}
+              onSelectDriver={setSelectedDriverId}
+              onMapClick={isPinMode ? handleMapPin : undefined}
+              draftLocation={isPinMode ? form.coordinates : undefined}
+            />
+            {isPinMode && (
+              <div className="map-pin-prompt"><MapPin size={14} /> Choose a drop-off point in Pune</div>
+            )}
+            {selectedDriver && (
+              <div className="map-driver-card">
+                <span className="driver-avatar">{selectedDriver.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</span>
+                <span className="map-driver-card__details">
+                  <strong>{selectedDriver.name}</strong>
+                  <small><span className="status-dot status-dot--active" /> {selectedDriver.status === 'ACTIVE' ? 'On route' : 'Available'} · {selectedDriver.stops.length} stops</small>
+                </span>
+                <span className="map-driver-card__distance">{selectedDriver.distanceDrivenKm?.toFixed(1) ?? '0.0'} <small>km</small></span>
+              </div>
+            )}
+            <div className="map-legend">
+              <span><i className="legend-dot legend-dot--driver" /> Driver</span>
+              <span><i className="legend-dot legend-dot--stop" /> Delivery stop</span>
+              <span><i className="legend-line" /> Route</span>
+            </div>
+          </div>
+          <div className="map-footer">
+            <span><span className="map-footer__icon"><Truck size={15} /></span> {drivers.length} vehicles in fleet</span>
+            <span><Clock3 size={14} /> {activeDrivers} active now</span>
+            {isPinMode && <button type="button" onClick={() => setIsPinMode(false)}>Cancel pin <X size={14} /></button>}
+          </div>
+        </motion.section>
+
+        <motion.section
+          className="panel orders-panel"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.06 }}
+          aria-labelledby="manager-orders-title"
+        >
+          <div className="panel-heading orders-panel__heading">
+            <div className="panel-heading__copy">
+              <div className="panel-kicker">CUSTOMER BOOKINGS</div>
+              <h2 id="manager-orders-title">Unassigned queue <span className="count-pill">{unassignedOrders.length}</span></h2>
+              <p>Choose a driver or let LogiRoute match the nearest vehicle.</p>
+            </div>
+          </div>
+          <div className="manager-queue">
+            {unassignedOrders.map((order) => {
+              const recommended = bestDriver(order, drivers);
+              return (
+                <article className="manager-order" key={order.id}>
+                  <div className="manager-order__identity">
+                    <span className="order-avatar">{order.initials}</span>
+                    <span><strong>{order.customerName}</strong><small>#{order.id} · {order.priority}</small></span>
+                  </div>
+                  <p><MapPin size={13} /> {order.dropoffAddress}</p>
+                  <div className="manager-order__meta">
+                    <span>{order.packageWeightKg.toFixed(1)} kg</span>
+                    <span>{recommended ? `Closest: ${recommended.name.split(' ')[0]}` : 'No driver available'}</span>
+                  </div>
+                  <label className="manager-driver-select">
+                    <span className="sr-only">Assign {order.customerName} to driver</span>
+                    <select
+                      value={selectedAssignments[order.id] ?? recommended?.id ?? ''}
+                      onChange={(event) =>
+                        setSelectedAssignments((current) => ({ ...current, [order.id]: event.target.value }))
+                      }
+                    >
+                      {drivers.filter((driver) => driver.status !== 'OFFLINE').map((driver) => (
+                        <option key={driver.id} value={driver.id}>{driver.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="manager-order__actions">
+                    <button className="smart-assign" type="button" onClick={() => assignSmart(order)}>
+                      <Sparkles size={13} /> Smart geo-assign
+                    </button>
+                    <button
+                      className="manager-assign-manual"
+                      type="button"
+                      onClick={() => assignSelectedDriver(order)}
+                      aria-label={`Assign ${order.customerName} to selected driver`}
+                    >
+                      Assign <ArrowUpRight size={13} />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+            {unassignedOrders.length === 0 && (
+              <div className="orders-empty">
+                <span><Check size={18} /></span>
+                <strong>Queue is clear</strong>
+                <p>Customer bookings will appear here as they arrive.</p>
+              </div>
+            )}
+          </div>
+          <div className="orders-panel__footer"><Sparkles size={13} /> Smart assignment uses driver proximity.</div>
+        </motion.section>
+      </section>
+
+      <section className="manager-bottom-grid">
+        <motion.section className="panel manager-roster-panel" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+          <div className="panel-heading">
+            <div className="panel-heading__copy">
+              <div className="panel-kicker">YOUR PEOPLE</div>
+              <h2>Fleet roster</h2>
+              <p>Today’s drivers and route progress.</p>
+            </div>
+            <span className="count-pill">{drivers.length}</span>
+          </div>
+          <div className="manager-roster">
+            {drivers.map((driver) => (
+              <button
+                className={`manager-roster__driver${driver.id === selectedDriverId ? ' manager-roster__driver--selected' : ''}`}
+                key={driver.id}
+                type="button"
+                onClick={() => setSelectedDriverId(driver.id)}
+              >
+                <span className="driver-avatar">{driver.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</span>
+                <span className="manager-roster__copy">
+                  <strong>{driver.name}</strong>
+                  <small>{driver.vehicleNumber} · {driver.stops.length} stops</small>
+                  <span className="progress-track"><span style={{ width: `${stopProgress(driver)}%` }} /></span>
+                </span>
+                <i className={`status-dot status-dot--${driver.status.toLowerCase()}`} />
+              </button>
+            ))}
+          </div>
+        </motion.section>
+
+        <motion.section className="panel route-panel" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+          <div className="panel-heading route-panel__heading">
+            <div className="panel-heading__copy">
+              <div className="panel-kicker">SELECTED ROUTE</div>
+              <h2>{selectedDriver?.name ?? 'Driver'} <span className="route-id">{selectedDriver?.vehicleNumber}</span></h2>
+              <p>Stop status is shared with the driver and customer views.</p>
+            </div>
+          </div>
+          {selectedDriver?.stops.length ? (
+            <div className="stop-list">
+              {selectedDriver.stops.map((stop, index) => (
+                <div className={`stop-row${stop.status === 'DELIVERED' ? ' stop-row--done' : ''}`} key={stop.id}>
+                  <span className="stop-row__timeline">
+                    <span className={`stop-check${stop.status === 'DELIVERED' ? ' stop-check--done' : ''}`}>
+                      {stop.status === 'DELIVERED' ? <Check size={12} /> : <span />}
+                    </span>
+                    {index < selectedDriver.stops.length - 1 && <span className="stop-row__connector" />}
+                  </span>
+                  <span className="stop-row__copy">
+                    <strong>{stop.address}</strong>
+                    <small>Stop {String(stop.sequence).padStart(2, '0')} · {stop.status.replace('_', ' ')}</small>
+                  </span>
+                  <span className={`stop-state${stop.status === 'DELIVERED' ? ' stop-state--done' : ''}`}>
+                    {stop.status === 'DELIVERED' ? 'DONE' : 'POD'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="route-empty"><span><Route size={19} /></span><strong>No stops yet</strong></div>
+          )}
+        </motion.section>
+
+        <motion.section className="panel fuel-panel" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+          <div className="panel-heading fuel-panel__heading">
+            <div className="panel-heading__copy">
+              <div className="panel-kicker">FLEET EFFICIENCY</div>
+              <h2>Fuel, used thoughtfully.</h2>
+              <p>Average kilometres per litre · this week</p>
+            </div>
+            <span className="chart-period"><Fuel size={13} /> km/L</span>
+          </div>
+          <Suspense fallback={<div className="fuel-chart fuel-chart--loading" role="status">Loading fuel report…</div>}>
+            <FuelEfficiencyChart />
+          </Suspense>
+          <div className="fuel-legend">
+            <span><i className="fuel-legend__actual" /> This week</span>
+            <span><i className="fuel-legend__goal" /> Fleet goal</span>
+          </div>
+        </motion.section>
+      </section>
+
+      <footer className="dashboard-footer">
+        <span><span className="footer-brand-mark"><PackageCheck size={13} /></span> Clear routes. Calmer days.</span>
+        <span>Shared demo data <span className="footer-divider">·</span> Manager workspace</span>
+      </footer>
+
+      <AnimatePresence>
+        {isShipmentModalOpen && (
+          <motion.div
+            className="shipment-modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setIsShipmentModalOpen(false);
+            }}
+          >
+            <motion.section
+              className="shipment-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="shipment-modal-title"
+              initial={{ opacity: 0, y: 18, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 14, scale: 0.98 }}
+              transition={{ duration: 0.22 }}
+            >
+              <div className="shipment-modal__heading">
+                <div>
+                  <span className="panel-kicker">NEW DELIVERY</span>
+                  <h2 id="shipment-modal-title">Create a shipment</h2>
+                  <p>Add a pickup and drop-off to the dispatch queue.</p>
+                </div>
+                <button className="icon-button" type="button" aria-label="Close modal" onClick={() => setIsShipmentModalOpen(false)}>
+                  <X size={18} />
+                </button>
+              </div>
+              <form className="shipment-form" onSubmit={submitShipment}>
+                <div className="shipment-form__row">
+                  <label className="field-label">Customer name
+                    <input value={form.customerName} required onChange={(event) => setForm((current) => ({ ...current, customerName: event.target.value }))} placeholder="Customer or merchant" />
+                  </label>
+                  <label className="field-label">Phone
+                    <input value={form.customerPhone} required onChange={(event) => setForm((current) => ({ ...current, customerPhone: event.target.value }))} placeholder="+91 98765 43210" />
+                  </label>
+                </div>
+                <label className="field-label">Pickup address
+                  <input value={form.pickupAddress} required onChange={(event) => setForm((current) => ({ ...current, pickupAddress: event.target.value }))} />
+                </label>
+                <label className="field-label">Drop-off address
+                  <input value={form.dropoffAddress} required onChange={(event) => setForm((current) => ({ ...current, dropoffAddress: event.target.value }))} placeholder="Street, zone, Pune" />
+                </label>
+                <div className="shipment-form__row">
+                  <label className="field-label">Package weight (kg)
+                    <input type="number" min="0.1" max="100" step="0.1" value={form.packageWeightKg} required onChange={(event) => setForm((current) => ({ ...current, packageWeightKg: event.target.value }))} />
+                  </label>
+                  <label className="field-label">Priority
+                    <select value={form.priority} onChange={(event) => setForm((current) => ({ ...current, priority: event.target.value as ShipmentFormState['priority'] }))}>
+                      <option>Standard</option>
+                      <option>Priority</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="shipment-map-pin">
+                  <MapPin size={15} />
+                  <span>Drop point {form.coordinates.lat.toFixed(4)}, {form.coordinates.lng.toFixed(4)}</span>
+                  <button type="button" onClick={() => { setIsShipmentModalOpen(false); setIsPinMode(true); }}>
+                    Pick on map
+                  </button>
+                </div>
+                <button className="auth-submit shipment-form__submit" type="submit">
+                  Add to dispatch queue <ArrowUpRight size={16} />
+                </button>
+              </form>
+            </motion.section>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </main>
+  );
+}
