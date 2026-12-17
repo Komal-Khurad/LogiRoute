@@ -58,9 +58,10 @@ For multi-core deployments, Node.js clustering can run multiple worker processes
 
 ### Frontend architecture
 
-- **Vite + React + TypeScript** provide a fast development loop and typed UI components. `verbatimModuleSyntax` is enabled in the app TypeScript configuration, making type-only imports explicit and keeping emitted module semantics predictable.
+- **Vite + React + TypeScript** provide a fast development loop and typed UI components. `verbatimModuleSyntax` is enabled in the app TypeScript configuration, making type-only imports explicit and keeping emitted module semantics predictable. Framer Motion powers the scroll reveals and interaction animations.
 - **Tailwind CSS v4** is integrated through the Vite plugin and imported in the global stylesheet. Utility styling suits a compact, high-density dispatch interface where map, driver status, and route context need to share screen space.
 - **React-Leaflet** renders the fleet map, markers, popups, and route polylines. The current screen demonstrates these primitives with local sample driver data; live update subscriptions are not connected.
+- **Recharts** visualizes sample driver fuel-efficiency figures. The map and report chart are lazy-loaded to keep the initial frontend bundle smaller.
 
 ## System architecture
 
@@ -93,7 +94,9 @@ The current implementation is smaller: `GET /` returns the NestJS starter respon
 ### In the current scaffold
 
 - A React dispatch layout with a selectable sample driver.
-- A React-Leaflet map component with driver and stop markers, popups, and a route polyline.
+- A responsive React-Leaflet dispatch map with pulsing driver markers, numbered stops, popups, and a selected route polyline.
+- A local GPS simulation toggle, searchable driver roster, nearest-driver order assignment, and interactive stop completion. These update in-memory demo data only.
+- Framer Motion scroll/tilt effects, a sample Recharts fuel comparison, and CSV dispatch report export.
 - A NestJS application with `DriversModule`, `RoutesModule`, and `AnalyticsModule` module boundaries stubbed in.
 - TypeScript configurations, linting, and unit/e2e test runners in the respective applications.
 
@@ -130,7 +133,10 @@ LogiRoute/
     ├── src/
     │   ├── assets/
     │   ├── components/
-    │   │   └── FleetMap.tsx
+    │   │   ├── BrandVisuals.tsx
+    │   │   ├── FleetMap.tsx
+    │   │   ├── FuelEfficiencyChart.tsx
+    │   │   └── TiltMetricCard.tsx
     │   ├── types/
     │   │   └── fleet.ts
     │   ├── App.css

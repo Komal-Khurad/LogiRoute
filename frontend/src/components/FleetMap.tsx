@@ -1,94 +1,138 @@
-import React from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
-import L from 'leaflet';
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
-import markerIcon from 'leaflet/dist/images/marker-icon.png';
-import markerShadow from 'leaflet/dist/images/marker-shadow.png';
+import { Fragment, useEffect, useRef } from 'react';
+import { divIcon } from 'leaflet';
+import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet';
 import type { Driver } from '../types/fleet';
-
-// Fix default Leaflet marker asset resolution in Vite
-delete (L.Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconUrl: markerIcon,
-  iconRetinaUrl: markerIcon2x,
-  shadowUrl: markerShadow,
-});
 
 interface FleetMapProps {
   drivers: Driver[];
   selectedDriverId?: string;
+  onSelectDriver?: (driverId: string) => void;
 }
 
-export const FleetMap: React.FC<FleetMapProps> = ({ drivers, selectedDriverId }) => {
-  // Default center: Hinjawadi / Pune IT Corridor
-  const defaultCenter: [number, number] = [18.5913, 73.7389];
+interface CameraControllerProps {
+  driverId?: string;
+  center: [number, number];
+}
+
+const DEFAULT_CENTER: [number, number] = [18.5913, 73.7389];
+
+function CameraController({ driverId, center }: CameraControllerProps) {
+  const map = useMap();
+  const lastDriverId = useRef(driverId);
+
+  useEffect(() => {
+    if (!driverId || lastDriverId.current === driverId) return;
+    lastDriverId.current = driverId;
+    map.flyTo(center, 14, { duration: 1.15 });
+  }, [center, driverId, map]);
+
+  return null;
+}
+
+function driverMarkerIcon(isSelected: boolean, isActive: boolean) {
+  return divIcon({
+    className: 'leaflet-div-icon logiroute-driver-icon',
+    html: `<span class="driver-radar${isActive ? ' driver-radar--active' : ''}"></span><span class="driver-marker-core${isSelected ? ' driver-marker-core--selected' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5h11.2v9.1H3zM14.2 10h3.2l3.6 3.3v3.3h-6.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7" cy="18" r="1.8" fill="currentColor"/><circle cx="18" cy="18" r="1.8" fill="currentColor"/></svg></span>`,
+    iconSize: [42, 42],
+    iconAnchor: [21, 21],
+  });
+}
+
+function stopMarkerIcon(sequence: number, status: string) {
+  const statusClass = status === 'DELIVERED' ? ' stop-pin--delivered' : '';
+  return divIcon({
+    className: 'leaflet-div-icon logiroute-stop-icon',
+    html: `<span class="stop-pin${statusClass}"><span>${String(sequence).padStart(2, '0')}</span></span>`,
+    iconSize: [32, 38],
+    iconAnchor: [16, 34],
+  });
+}
+
+export default function FleetMap({ drivers, selectedDriverId, onSelectDriver }: FleetMapProps) {
+  const selectedDriver = drivers.find((driver) => driver.id === selectedDriverId);
+  const selectedCenter: [number, number] = selectedDriver
+    ? [selectedDriver.currentLocation.lat, selectedDriver.currentLocation.lng]
+    : DEFAULT_CENTER;
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl border border-slate-200 shadow-sm">
+    <div className="dispatch-map">
       <MapContainer
-        center={defaultCenter}
+        center={DEFAULT_CENTER}
         zoom={13}
-        scrollWheelZoom={true}
-        className="h-full w-full"
+        scrollWheelZoom
+        zoomControl={false}
+        className="dispatch-map__leaflet"
       >
+        <CameraController driverId={selectedDriverId} center={selectedCenter} />
         <TileLayer
-          attribution='&copy; <a href="https://openstreetmap.org">OpenStreetMap</a>'
-          url="https://{s}about:sanitized{z}/{x}/{y}{r}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          maxZoom={19}
         />
-
         {drivers.map((driver) => {
           const isSelected = driver.id === selectedDriverId;
           const routePath: [number, number][] = [
             [driver.currentLocation.lat, driver.currentLocation.lng],
-            ...driver.stops.map((stop) => [stop.coordinates.lat, stop.coordinates.lng] as [number, number]),
+            ...driver.stops
+              .slice()
+              .sort((a, b) => a.sequence - b.sequence)
+              .map((stop): [number, number] => [stop.coordinates.lat, stop.coordinates.lng]),
           ];
 
           return (
-            <React.Fragment key={driver.id}>
-              {/* Driver Live Marker */}
-              <Marker position={[driver.currentLocation.lat, driver.currentLocation.lng]}>
+            <Fragment key={driver.id}>
+              <Marker
+                position={[driver.currentLocation.lat, driver.currentLocation.lng]}
+                icon={driverMarkerIcon(isSelected, driver.status === 'ACTIVE')}
+                eventHandlers={{ click: () => onSelectDriver?.(driver.id) }}
+              >
                 <Popup>
-                  <div className="p-1">
-                    <p className="font-semibold text-slate-900">{driver.name}</p>
-                    <p className="text-xs text-slate-500">{driver.vehicleNumber}</p>
-                    <span className="mt-1 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                  <div className="map-popup">
+                    <strong>{driver.name}</strong>
+                    <span>{driver.vehicleNumber}</span>
+                    <span className={`map-popup__status map-popup__status--${driver.status.toLowerCase()}`}>
                       {driver.status}
                     </span>
                   </div>
                 </Popup>
               </Marker>
-
-              {/* Route Polyline & Stop Markers (Shown for selected or all active drivers) */}
-              {(isSelected || !selectedDriverId) && driver.stops.length > 0 && (
+              {isSelected && driver.stops.length > 0 && (
                 <>
                   <Polyline
                     positions={routePath}
                     pathOptions={{
-                      color: isSelected ? '#059669' : '#64748b',
-                      weight: isSelected ? 4 : 2,
-                      dashArray: isSelected ? undefined : '6, 6',
+                      color: '#08785a',
+                      weight: 4,
+                      opacity: 0.88,
+                      lineCap: 'round',
+                      lineJoin: 'round',
                     }}
                   />
-                  {driver.stops.map((stop) => (
-                    <Marker
-                      key={stop.id}
-                      position={[stop.coordinates.lat, stop.coordinates.lng]}
-                    >
-                      <Popup>
-                        <div className="text-xs">
-                          <p className="font-bold">Stop #{stop.sequence}</p>
-                          <p className="text-slate-600">{stop.address}</p>
-                          <p className="mt-1 font-medium text-amber-600">{stop.status}</p>
-                        </div>
-                      </Popup>
-                    </Marker>
-                  ))}
+                  {driver.stops
+                    .slice()
+                    .sort((a, b) => a.sequence - b.sequence)
+                    .map((stop) => (
+                      <Marker
+                        key={stop.id}
+                        position={[stop.coordinates.lat, stop.coordinates.lng]}
+                        icon={stopMarkerIcon(stop.sequence, stop.status)}
+                      >
+                        <Popup>
+                          <div className="map-popup">
+                            <strong>Stop {String(stop.sequence).padStart(2, '0')}</strong>
+                            <span>{stop.address}</span>
+                            <span className="map-popup__status">{stop.status.replace('_', ' ')}</span>
+                          </div>
+                        </Popup>
+                      </Marker>
+                    ))}
                 </>
               )}
-            </React.Fragment>
+            </Fragment>
           );
         })}
       </MapContainer>
+      <div className="map-attribution-note">Map data &copy; OpenStreetMap contributors</div>
     </div>
   );
-};
+}
