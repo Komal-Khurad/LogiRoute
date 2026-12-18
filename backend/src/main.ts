@@ -1,8 +1,21 @@
+import 'dotenv/config';
+import cluster from 'node:cluster';
+import { availableParallelism } from 'node:os';
 import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module.js';
 
-async function bootstrap() {
+async function bootstrapWorker() {
   const app = await NestFactory.create(AppModule);
-  await app.listen(process.env.PORT ?? 3000);
+  app.enableCors({ origin: 'http://localhost:5173' });
+  app.setGlobalPrefix('api');
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  await app.listen(Number(process.env.PORT ?? 5000));
 }
-await bootstrap();
+
+if (process.env.ENABLE_CLUSTERING === 'true' && cluster.isPrimary) {
+  for (let worker = 0; worker < availableParallelism(); worker += 1) cluster.fork();
+  cluster.on('exit', () => cluster.fork());
+} else {
+  await bootstrapWorker();
+}
