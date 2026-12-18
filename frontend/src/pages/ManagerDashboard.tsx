@@ -15,13 +15,15 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { Coordinates, Driver } from '../types/fleet';
+import type { City, Coordinates, Driver } from '../types/fleet';
 import { useFleet } from '../context/FleetContext';
 import type { CreateShipmentInput, UnassignedOrder } from '../context/FleetContext';
-import FleetMap from '../components/FleetMap';
 import { TiltMetricCard } from '../components/TiltMetricCard';
+import { CITY_HUBS } from '../data/mockFleet';
+import { getEligibleDriversForLocation } from '../utils/geoFence';
 
 const FuelEfficiencyChart = lazy(() => import('../components/FuelEfficiencyChart'));
+const FleetMap = lazy(() => import('../components/FleetMap'));
 
 interface ShipmentFormState {
   customerName: string;
@@ -33,15 +35,19 @@ interface ShipmentFormState {
   coordinates: Coordinates;
 }
 
-const INITIAL_FORM: ShipmentFormState = {
-  customerName: '',
-  customerPhone: '',
-  pickupAddress: 'Hinjawadi Phase 1, Pune',
-  dropoffAddress: '',
-  packageWeightKg: '2.0',
-  priority: 'Standard',
-  coordinates: { lat: 18.5913, lng: 73.7389 },
-};
+function initialForm(city: City): ShipmentFormState {
+  const hub = CITY_HUBS[city];
+  const neighborhood = Object.keys(hub.neighborhoods)[0] ?? city;
+  return {
+    customerName: '',
+    customerPhone: '',
+    pickupAddress: `${neighborhood}, ${city}`,
+    dropoffAddress: '',
+    packageWeightKg: '2.0',
+    priority: 'Standard',
+    coordinates: hub.neighborhoods[neighborhood] ?? hub.center,
+  };
+}
 
 function distanceBetween(a: Coordinates, b: Coordinates) {
   const radians = (degrees: number) => (degrees * Math.PI) / 180;
@@ -61,8 +67,8 @@ function stopProgress(driver: Driver) {
 }
 
 function bestDriver(order: UnassignedOrder, drivers: Driver[]) {
-  return drivers
-    .filter((driver) => driver.status !== 'OFFLINE')
+  return getEligibleDriversForLocation(drivers, order.coordinates, order.city)
+    .filter((driver) => driver.status !== 'OFFLINE' && driver.city === order.city)
     .slice()
     .sort(
       (a, b) =>
@@ -76,26 +82,45 @@ export function ManagerDashboard() {
     drivers,
     unassignedOrders,
     shipments,
+    selectedCity,
+    setSelectedCity,
+    showBoundaries,
+    setShowBoundaries,
     assignOrderToDriver,
     createShipment,
   } = useFleet();
-  const [selectedDriverId, setSelectedDriverId] = useState('drv-1');
+  const [selectedDriverId, setSelectedDriverId] = useState('');
   const [selectedAssignments, setSelectedAssignments] = useState<Record<string, string>>({});
   const [isShipmentModalOpen, setIsShipmentModalOpen] = useState(false);
   const [isPinMode, setIsPinMode] = useState(false);
-  const [form, setForm] = useState<ShipmentFormState>(INITIAL_FORM);
+  const [form, setForm] = useState<ShipmentFormState>(() => initialForm(selectedCity));
+  const [shipmentDriverId, setShipmentDriverId] = useState('');
   const [notice, setNotice] = useState('');
-  const selectedDriver = drivers.find((driver) => driver.id === selectedDriverId) ?? drivers[0];
-  const activeDrivers = drivers.filter((driver) => driver.status === 'ACTIVE').length;
-  const deliveredStops = drivers.reduce(
+  const cityDrivers = drivers.filter((driver) => driver.city === selectedCity);
+  const cityOrders = unassignedOrders.filter((order) => order.city === selectedCity);
+  const selectedDriver = cityDrivers.find((driver) => driver.id === selectedDriverId) ?? cityDrivers[0];
+  const shipmentEligibleDrivers = getEligibleDriversForLocation(cityDrivers, form.coordinates, selectedCity)
+    .filter((driver) => driver.city === selectedCity && driver.status !== 'OFFLINE');
+  const shipmentDriver = shipmentEligibleDrivers.find((driver) => driver.id === shipmentDriverId);
+  const activeDrivers = cityDrivers.filter((driver) => driver.status === 'ACTIVE').length;
+  const deliveredStops = cityDrivers.reduce(
     (total, driver) => total + driver.stops.filter((stop) => stop.status === 'DELIVERED').length,
     0,
   );
-  const totalStops = drivers.reduce((total, driver) => total + driver.stops.length, 0);
-  const activeShipments = shipments.filter((shipment) => shipment.status !== 'DELIVERED').length;
+  const totalStops = cityDrivers.reduce((total, driver) => total + driver.stops.length, 0);
+  const activeShipments = shipments.filter(
+    (shipment) => shipment.city === selectedCity && shipment.status !== 'DELIVERED',
+  ).length;
+
+  const handleCityChange = (city: City) => {
+    setSelectedCity(city);
+    setSelectedDriverId(drivers.find((driver) => driver.city === city)?.id ?? '');
+    setForm(initialForm(city));
+    setShipmentDriverId('');
+  };
 
   const assignSmart = (order: UnassignedOrder) => {
-    const driver = bestDriver(order, drivers);
+    const driver = bestDriver(order, cityDrivers);
     if (!driver || !assignOrderToDriver(order.id, driver.id)) {
       setNotice('No available driver could be assigned to this shipment.');
       return;
@@ -105,7 +130,10 @@ export function ManagerDashboard() {
   };
 
   const assignSelectedDriver = (order: UnassignedOrder) => {
-    const driverId = selectedAssignments[order.id] ?? bestDriver(order, drivers)?.id;
+    const eligible = getEligibleDriversForLocation(cityDrivers, order.coordinates, selectedCity)
+      .filter((driver) => driver.city === order.city && driver.status !== 'OFFLINE');
+    const selected = eligible.find((driver) => driver.id === selectedAssignments[order.id]);
+    const driverId = selected?.id ?? bestDriver(order, cityDrivers)?.id;
     if (!driverId || !assignOrderToDriver(order.id, driverId)) {
       setNotice('Choose an available driver before assigning this shipment.');
       return;
@@ -126,28 +154,54 @@ export function ManagerDashboard() {
     const input: CreateShipmentInput = {
       customerName: form.customerName.trim(),
       customerPhone: form.customerPhone.trim(),
+      city: selectedCity,
       pickupAddress: form.pickupAddress.trim(),
       dropoffAddress: form.dropoffAddress.trim(),
-      pickupCoordinates: { lat: 18.5913, lng: 73.7389 },
+      pickupCoordinates: CITY_HUBS[selectedCity].center,
       coordinates: form.coordinates,
       packageWeightKg: Number(form.packageWeightKg),
       priority: form.priority,
     };
-    const shipment = createShipment(input);
+    const shipment = createShipment(input, shipmentDriver?.id);
     setIsShipmentModalOpen(false);
-    setForm(INITIAL_FORM);
-    setNotice(`Shipment #${shipment.id} added to the unassigned queue.`);
+    setForm(initialForm(selectedCity));
+    setShipmentDriverId('');
+    setNotice(
+      shipment.driverId
+        ? `Shipment #${shipment.id} assigned to ${shipmentDriver?.name}.`
+        : `Shipment #${shipment.id} added to the unassigned queue.`,
+    );
   };
 
   return (
     <main className="dashboard role-dashboard manager-dashboard">
       <header className="page-heading role-page-heading">
         <div>
-          <div className="page-heading__eyebrow"><span className="live-indicator" /> DISPATCH CONTROL TOWER / PUNE</div>
+          <div className="page-heading__eyebrow"><span className="live-indicator" /> DISPATCH CONTROL TOWER / {selectedCity.toUpperCase()}</div>
           <h1>Good morning, <span>Alex.</span></h1>
           <p>Every route, driver, and delivery — clearly in view.</p>
         </div>
         <div className="page-heading__actions">
+          <label className="hub-selector">
+            <MapPin size={14} />
+            <select
+              aria-label="Select city hub"
+              value={selectedCity}
+              onChange={(event) => handleCityChange(event.target.value as City)}
+            >
+              {(Object.keys(CITY_HUBS) as City[]).map((city) => <option key={city} value={city}>{city}</option>)}
+            </select>
+          </label>
+          <button
+            className={`territory-toggle${showBoundaries ? ' territory-toggle--on' : ''}`}
+            type="button"
+            role="switch"
+            aria-checked={showBoundaries}
+            onClick={() => setShowBoundaries(!showBoundaries)}
+          >
+            <span className="territory-toggle__track"><i /></span>
+            Territory Boundaries
+          </button>
           <button className="button button--primary" type="button" onClick={() => setIsShipmentModalOpen(true)}>
             <Plus size={16} /> New shipment
           </button>
@@ -159,7 +213,7 @@ export function ManagerDashboard() {
       <section className="metrics-grid" aria-label="Dispatch key metrics">
         <TiltMetricCard
           label="Drivers on route"
-          value={`${String(activeDrivers).padStart(2, '0')} / ${String(drivers.length).padStart(2, '0')}`}
+          value={`${String(activeDrivers).padStart(2, '0')} / ${String(cityDrivers.length).padStart(2, '0')}`}
           detail="fleet availability"
           icon={UsersRound}
           tone="emerald"
@@ -177,7 +231,7 @@ export function ManagerDashboard() {
         />
         <TiltMetricCard
           label="Awaiting assignment"
-          value={String(unassignedOrders.length).padStart(2, '0')}
+          value={String(cityOrders.length).padStart(2, '0')}
           detail={`${activeShipments} shipments in progress`}
           icon={Route}
           tone="amber"
@@ -221,15 +275,19 @@ export function ManagerDashboard() {
             </button>
           </div>
           <div className={`map-frame manager-map-frame${isPinMode ? ' manager-map-frame--pin-mode' : ''}`}>
-            <FleetMap
-              drivers={drivers}
-              selectedDriverId={selectedDriverId}
-              onSelectDriver={setSelectedDriverId}
-              onMapClick={isPinMode ? handleMapPin : undefined}
-              draftLocation={isPinMode ? form.coordinates : undefined}
-            />
+            <Suspense fallback={<div className="map-loading" role="status">Connecting to fleet map…</div>}>
+              <FleetMap
+                drivers={cityDrivers}
+                selectedDriverId={selectedDriver?.id}
+                selectedCity={selectedCity}
+                showBoundaries={showBoundaries}
+                onSelectDriver={setSelectedDriverId}
+                onMapClick={isPinMode ? handleMapPin : undefined}
+                draftLocation={isPinMode ? form.coordinates : undefined}
+              />
+            </Suspense>
             {isPinMode && (
-              <div className="map-pin-prompt"><MapPin size={14} /> Choose a drop-off point in Pune</div>
+              <div className="map-pin-prompt"><MapPin size={14} /> Choose a drop-off point in {selectedCity}</div>
             )}
             {selectedDriver && (
               <div className="map-driver-card">
@@ -248,7 +306,7 @@ export function ManagerDashboard() {
             </div>
           </div>
           <div className="map-footer">
-            <span><span className="map-footer__icon"><Truck size={15} /></span> {drivers.length} vehicles in fleet</span>
+            <span><span className="map-footer__icon"><Truck size={15} /></span> {cityDrivers.length} vehicles in fleet</span>
             <span><Clock3 size={14} /> {activeDrivers} active now</span>
             {isPinMode && <button type="button" onClick={() => setIsPinMode(false)}>Cancel pin <X size={14} /></button>}
           </div>
@@ -264,13 +322,16 @@ export function ManagerDashboard() {
           <div className="panel-heading orders-panel__heading">
             <div className="panel-heading__copy">
               <div className="panel-kicker">CUSTOMER BOOKINGS</div>
-              <h2 id="manager-orders-title">Unassigned queue <span className="count-pill">{unassignedOrders.length}</span></h2>
+              <h2 id="manager-orders-title">Unassigned queue <span className="count-pill">{cityOrders.length}</span></h2>
               <p>Choose a driver or let LogiRoute match the nearest vehicle.</p>
             </div>
           </div>
           <div className="manager-queue">
-            {unassignedOrders.map((order) => {
-              const recommended = bestDriver(order, drivers);
+            {cityOrders.map((order) => {
+              const eligibleDrivers = getEligibleDriversForLocation(cityDrivers, order.coordinates, selectedCity)
+                .filter((driver) => driver.city === order.city && driver.status !== 'OFFLINE');
+              const recommended = bestDriver(order, cityDrivers);
+              const selectedEligible = eligibleDrivers.find((driver) => driver.id === selectedAssignments[order.id]);
               return (
                 <article className="manager-order" key={order.id}>
                   <div className="manager-order__identity">
@@ -282,15 +343,18 @@ export function ManagerDashboard() {
                     <span>{order.packageWeightKg.toFixed(1)} kg</span>
                     <span>{recommended ? `Closest: ${recommended.name.split(' ')[0]}` : 'No driver available'}</span>
                   </div>
+                  <span className={`eligible-driver-badge${eligibleDrivers.length ? '' : ' eligible-driver-badge--empty'}`}>
+                    {eligibleDrivers.length} Eligible Driver{eligibleDrivers.length === 1 ? '' : 's'} in Zone
+                  </span>
                   <label className="manager-driver-select">
                     <span className="sr-only">Assign {order.customerName} to driver</span>
                     <select
-                      value={selectedAssignments[order.id] ?? recommended?.id ?? ''}
+                      value={selectedEligible?.id ?? recommended?.id ?? ''}
                       onChange={(event) =>
                         setSelectedAssignments((current) => ({ ...current, [order.id]: event.target.value }))
                       }
                     >
-                      {drivers.filter((driver) => driver.status !== 'OFFLINE').map((driver) => (
+                      {eligibleDrivers.map((driver) => (
                         <option key={driver.id} value={driver.id}>{driver.name}</option>
                       ))}
                     </select>
@@ -303,6 +367,7 @@ export function ManagerDashboard() {
                       className="manager-assign-manual"
                       type="button"
                       onClick={() => assignSelectedDriver(order)}
+                      disabled={eligibleDrivers.length === 0}
                       aria-label={`Assign ${order.customerName} to selected driver`}
                     >
                       Assign <ArrowUpRight size={13} />
@@ -311,7 +376,7 @@ export function ManagerDashboard() {
                 </article>
               );
             })}
-            {unassignedOrders.length === 0 && (
+            {cityOrders.length === 0 && (
               <div className="orders-empty">
                 <span><Check size={18} /></span>
                 <strong>Queue is clear</strong>
@@ -319,7 +384,7 @@ export function ManagerDashboard() {
               </div>
             )}
           </div>
-          <div className="orders-panel__footer"><Sparkles size={13} /> Smart assignment uses driver proximity.</div>
+          <div className="orders-panel__footer"><Sparkles size={13} /> Smart assignment respects driver territory and proximity.</div>
         </motion.section>
       </section>
 
@@ -331,10 +396,10 @@ export function ManagerDashboard() {
               <h2>Fleet roster</h2>
               <p>Today’s drivers and route progress.</p>
             </div>
-            <span className="count-pill">{drivers.length}</span>
+            <span className="count-pill">{cityDrivers.length}</span>
           </div>
           <div className="manager-roster">
-            {drivers.map((driver) => (
+            {cityDrivers.map((driver) => (
               <button
                 className={`manager-roster__driver${driver.id === selectedDriverId ? ' manager-roster__driver--selected' : ''}`}
                 key={driver.id}
@@ -467,6 +532,20 @@ export function ManagerDashboard() {
                     </select>
                   </label>
                 </div>
+                <span className={`eligible-driver-badge shipment-eligible-badge${shipmentEligibleDrivers.length ? '' : ' eligible-driver-badge--empty'}`}>
+                  {shipmentEligibleDrivers.length} Eligible Driver{shipmentEligibleDrivers.length === 1 ? '' : 's'} in Zone
+                </span>
+                <label className="field-label">Assign to eligible driver (optional)
+                  <select
+                    value={shipmentDriver?.id ?? ''}
+                    onChange={(event) => setShipmentDriverId(event.target.value)}
+                  >
+                    <option value="">Leave unassigned</option>
+                    {shipmentEligibleDrivers.map((driver) => (
+                      <option key={driver.id} value={driver.id}>{driver.name} · {driver.territoryName}</option>
+                    ))}
+                  </select>
+                </label>
                 <div className="shipment-map-pin">
                   <MapPin size={15} />
                   <span>Drop point {form.coordinates.lat.toFixed(4)}, {form.coordinates.lng.toFixed(4)}</span>

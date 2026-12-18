@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef } from 'react';
 import { divIcon } from 'leaflet';
-import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
-import type { Coordinates, Driver } from '../types/fleet';
+import { MapContainer, Marker, Polygon, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import type { City, Coordinates, Driver } from '../types/fleet';
+import { CITY_HUBS } from '../data/mockFleet';
 
 interface FleetMapProps {
   drivers: Driver[];
@@ -9,24 +10,35 @@ interface FleetMapProps {
   onSelectDriver?: (driverId: string) => void;
   onMapClick?: (coordinates: Coordinates) => void;
   draftLocation?: Coordinates;
+  selectedCity?: City;
+  showBoundaries?: boolean;
 }
 
 interface CameraControllerProps {
   driverId?: string;
   center: [number, number];
+  city: City;
+  cityCenter: [number, number];
+  cityZoom: number;
 }
 
-const DEFAULT_CENTER: [number, number] = [18.5913, 73.7389];
-
-function CameraController({ driverId, center }: CameraControllerProps) {
+function CameraController({ driverId, center, city, cityCenter, cityZoom }: CameraControllerProps) {
   const map = useMap();
-  const lastDriverId = useRef(driverId);
+  const lastDriverId = useRef<string | undefined>(undefined);
+  const lastCity = useRef(city);
 
   useEffect(() => {
-    if (!driverId || lastDriverId.current === driverId) return;
-    lastDriverId.current = driverId;
-    map.flyTo(center, 14, { duration: 1.15 });
-  }, [center, driverId, map]);
+    if (lastCity.current !== city) {
+      lastCity.current = city;
+      lastDriverId.current = driverId;
+      map.flyTo(cityCenter, cityZoom, { duration: 1.15 });
+      return;
+    }
+    if (lastDriverId.current !== driverId) {
+      lastDriverId.current = driverId;
+      if (driverId) map.flyTo(center, 14, { duration: 1.15 });
+    }
+  }, [center, city, cityCenter, cityZoom, driverId, map]);
 
   return null;
 }
@@ -72,22 +84,32 @@ export default function FleetMap({
   onSelectDriver,
   onMapClick,
   draftLocation,
+  selectedCity = 'Pune',
+  showBoundaries = true,
 }: FleetMapProps) {
-  const selectedDriver = drivers.find((driver) => driver.id === selectedDriverId);
+  const cityHub = CITY_HUBS[selectedCity];
+  const cityCenter: [number, number] = [cityHub.center.lat, cityHub.center.lng];
+  const selectedDriver = drivers.find((driver) => driver.id === selectedDriverId && driver.city === selectedCity);
   const selectedCenter: [number, number] = selectedDriver
     ? [selectedDriver.currentLocation.lat, selectedDriver.currentLocation.lng]
-    : DEFAULT_CENTER;
+    : cityCenter;
 
   return (
     <div className="dispatch-map">
       <MapContainer
-        center={DEFAULT_CENTER}
-        zoom={13}
+        center={cityCenter}
+        zoom={cityHub.defaultZoom}
         scrollWheelZoom
         zoomControl={false}
         className="dispatch-map__leaflet"
       >
-        <CameraController driverId={selectedDriverId} center={selectedCenter} />
+        <CameraController
+          driverId={selectedDriver?.id}
+          center={selectedCenter}
+          city={selectedCity}
+          cityCenter={cityCenter}
+          cityZoom={cityHub.defaultZoom}
+        />
         <MapClickCapture onMapClick={onMapClick} />
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -109,6 +131,26 @@ export default function FleetMap({
 
           return (
             <Fragment key={driver.id}>
+              {showBoundaries && (
+                <Polygon
+                  positions={driver.territoryPolygon.map((point): [number, number] => [point.lat, point.lng])}
+                  pathOptions={{
+                    color: driver.territoryColor,
+                    fillColor: driver.territoryColor,
+                    fillOpacity: isSelected ? 0.25 : 0.11,
+                    opacity: isSelected ? 0.95 : 0.72,
+                    weight: isSelected ? 3 : 2,
+                    dashArray: '7 6',
+                  }}
+                  eventHandlers={{ click: () => onSelectDriver?.(driver.id) }}
+                >
+                  <Tooltip sticky>
+                    <strong>{driver.name}</strong>
+                    <br />
+                    {driver.territoryName}
+                  </Tooltip>
+                </Polygon>
+              )}
               <Marker
                 position={[driver.currentLocation.lat, driver.currentLocation.lng]}
                 icon={driverMarkerIcon(isSelected, driver.status === 'ACTIVE')}

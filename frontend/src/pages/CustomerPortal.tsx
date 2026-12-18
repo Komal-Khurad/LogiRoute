@@ -14,18 +14,10 @@ import {
 import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { useFleet } from '../context/FleetContext';
+import type { City } from '../types/fleet';
+import { CITY_HUBS } from '../data/mockFleet';
 
 const FleetMap = lazy(() => import('../components/FleetMap'));
-
-const PUNE_ZONES = {
-  Hinjawadi: { lat: 18.5913, lng: 73.7389 },
-  Wakad: { lat: 18.5987, lng: 73.7688 },
-  Baner: { lat: 18.559, lng: 73.7868 },
-  Tathawade: { lat: 18.6192, lng: 73.7464 },
-  Aundh: { lat: 18.5632, lng: 73.807 },
-};
-
-type PuneZone = keyof typeof PUNE_ZONES;
 
 const TRACKING_STEPS = [
   { key: 'PLACED', label: 'Order placed', note: 'Your request is confirmed.' },
@@ -35,15 +27,20 @@ const TRACKING_STEPS = [
 ] as const;
 
 export function CustomerPortal() {
-  const { currentUser, shipments, drivers, createShipment } = useFleet();
+  const { currentUser, shipments, drivers, createShipment, selectedCity, setSelectedCity } = useFleet();
   const [selectedShipmentId, setSelectedShipmentId] = useState('st-102');
-  const [pickupZone, setPickupZone] = useState<PuneZone>('Hinjawadi');
-  const [dropoffZone, setDropoffZone] = useState<PuneZone>('Wakad');
+  const [pickupZone, setPickupZone] = useState(
+    () => Object.keys(CITY_HUBS[selectedCity].neighborhoods)[0] ?? '',
+  );
+  const [dropoffZone, setDropoffZone] = useState(
+    () => Object.keys(CITY_HUBS[selectedCity].neighborhoods)[1] ?? '',
+  );
   const [packageDescription, setPackageDescription] = useState('');
   const [packageWeight, setPackageWeight] = useState('2.0');
   const [phone, setPhone] = useState('');
   const [bookingNotice, setBookingNotice] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  const neighborhoods = CITY_HUBS[selectedCity].neighborhoods;
 
   const customerShipments = shipments
     .filter((shipment) => shipment.customerId === currentUser?.id)
@@ -61,6 +58,13 @@ export function CustomerPortal() {
     ? TRACKING_STEPS.findIndex((step) => step.key === shipment.status)
     : -1;
 
+  const handleCityChange = (city: City) => {
+    const zones = Object.keys(CITY_HUBS[city].neighborhoods);
+    setSelectedCity(city);
+    setPickupZone(zones[0] ?? '');
+    setDropoffZone(zones[1] ?? zones[0] ?? '');
+  };
+
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
@@ -71,11 +75,12 @@ export function CustomerPortal() {
     const result = createShipment({
       customerName: currentUser?.name ?? 'New customer',
       customerPhone: phone.trim() || '+91 90000 00000',
+      city: selectedCity,
       packageDescription: packageDescription.trim(),
-      pickupAddress: `${pickupZone}, Pune`,
-      dropoffAddress: `${dropoffZone}, Pune`,
-      pickupCoordinates: PUNE_ZONES[pickupZone],
-      coordinates: PUNE_ZONES[dropoffZone],
+      pickupAddress: `${pickupZone}, ${selectedCity}`,
+      dropoffAddress: `${dropoffZone}, ${selectedCity}`,
+      pickupCoordinates: neighborhoods[pickupZone] ?? CITY_HUBS[selectedCity].center,
+      coordinates: neighborhoods[dropoffZone] ?? CITY_HUBS[selectedCity].center,
       packageWeightKg: Number(packageWeight),
       priority: 'Standard',
     });
@@ -96,7 +101,7 @@ export function CustomerPortal() {
       <div className="customer-shell">
         <header className="customer-welcome">
           <div>
-            <span className="driver-eyebrow"><span className="live-indicator" /> CUSTOMER PORTAL / PUNE</span>
+            <span className="driver-eyebrow"><span className="live-indicator" /> CUSTOMER PORTAL / {selectedCity.toUpperCase()}</span>
             <h1>Your deliveries,<br /><em>in good hands.</em></h1>
             <p>Book a pickup and follow every mile, from collection to doorstep.</p>
           </div>
@@ -128,11 +133,12 @@ export function CustomerPortal() {
                 <div className="customer-map-frame">
                   <Suspense fallback={<div className="map-loading" role="status">Connecting to fleet map…</div>}>
                     <FleetMap
-                      drivers={driver ? [driver] : drivers}
+                      drivers={drivers.filter((item) => item.city === shipment.city)}
                       selectedDriverId={driver?.id}
+                      selectedCity={shipment.city}
                     />
                   </Suspense>
-                  <div className="customer-map-label"><MapPin size={14} /> PUNE & PCMC</div>
+                  <div className="customer-map-label"><MapPin size={14} /> {shipment.city.toUpperCase()}</div>
                   <div className="customer-map-eta">
                     <span className="customer-map-eta__icon"><Truck size={16} /></span>
                     <span><strong>{shipment.status === 'DELIVERED' ? 'Delivered safely' : `About ${etaMinutes} min away`}</strong><small>{shipment.dropoffAddress}</small></span>
@@ -207,20 +213,30 @@ export function CustomerPortal() {
               <span className="booking-card__icon"><Plus size={19} /></span>
               <span className="panel-kicker">ON-DEMAND DELIVERY</span>
               <h2>Book a delivery.</h2>
-              <p>Pickup and drop-off, right across Pune and PCMC.</p>
+              <p>Choose a city and neighborhood for your pickup and drop-off.</p>
             </div>
             <form className="booking-form" onSubmit={submitBooking}>
+              <label className="field-label">City hub
+                <span className="zone-select-wrap"><MapPin size={15} />
+                  <select
+                    value={selectedCity}
+                    onChange={(event) => handleCityChange(event.target.value as City)}
+                  >
+                    {(Object.keys(CITY_HUBS) as City[]).map((city) => <option key={city} value={city}>{city}</option>)}
+                  </select>
+                </span>
+              </label>
               <label className="field-label">Pickup zone
                 <span className="zone-select-wrap"><MapPin size={15} />
-                  <select value={pickupZone} onChange={(event) => setPickupZone(event.target.value as PuneZone)}>
-                    {Object.keys(PUNE_ZONES).map((zone) => <option key={zone}>{zone}</option>)}
+                  <select value={pickupZone} onChange={(event) => setPickupZone(event.target.value)}>
+                    {Object.keys(neighborhoods).map((zone) => <option key={zone}>{zone}</option>)}
                   </select>
                 </span>
               </label>
               <label className="field-label">Drop-off zone
                 <span className="zone-select-wrap zone-select-wrap--drop"><MapPin size={15} />
-                  <select value={dropoffZone} onChange={(event) => setDropoffZone(event.target.value as PuneZone)}>
-                    {Object.keys(PUNE_ZONES).map((zone) => <option key={zone}>{zone}</option>)}
+                  <select value={dropoffZone} onChange={(event) => setDropoffZone(event.target.value)}>
+                    {Object.keys(neighborhoods).map((zone) => <option key={zone}>{zone}</option>)}
                   </select>
                 </span>
               </label>

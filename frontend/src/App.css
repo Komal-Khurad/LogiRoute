@@ -632,6 +632,79 @@
   font-size: 9px;
 }
 
+.hub-selector {
+  display: inline-flex;
+  min-height: 37px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  color: #b8754e;
+  background: #fffdf9;
+  border: 1px solid #e8e2d7;
+  border-radius: 10px;
+}
+
+.hub-selector select {
+  max-width: 112px;
+  color: #526457;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+
+.territory-toggle {
+  display: inline-flex;
+  min-height: 37px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  color: #8d887d;
+  font-size: 9px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  background: #fffdf9;
+  border: 1px solid #e8e2d7;
+  border-radius: 10px;
+}
+
+.territory-toggle--on {
+  color: #08785a;
+  background: #f0f8f1;
+  border-color: #d7eadb;
+}
+
+.territory-toggle__track {
+  display: inline-flex;
+  width: 25px;
+  height: 14px;
+  align-items: center;
+  padding: 2px;
+  background: #d9d4c9;
+  border-radius: 9px;
+  transition: background 160ms ease;
+}
+
+.territory-toggle__track i {
+  width: 10px;
+  height: 10px;
+  background: #fffdf9;
+  border-radius: 50%;
+  transition: transform 160ms ease;
+}
+
+.territory-toggle--on .territory-toggle__track {
+  background: #10b981;
+}
+
+.territory-toggle--on .territory-toggle__track i {
+  transform: translateX(11px);
+}
+
 .button__calendar {
   display: grid;
   width: 22px;
@@ -2513,6 +2586,31 @@
   font-size: 7px;
 }
 
+.eligible-driver-badge {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  margin: 0 0 7px;
+  padding: 4px 7px;
+  color: #08785a;
+  font-size: 7px;
+  font-weight: 700;
+  background: #edf7ef;
+  border: 1px solid #dcefe0;
+  border-radius: 999px;
+}
+
+.eligible-driver-badge--empty {
+  color: #a45e37;
+  background: #fff4e8;
+  border-color: #f5dfc8;
+}
+
+.shipment-eligible-badge {
+  margin: -2px 0 0;
+  font-size: 8px;
+}
+
 .manager-driver-select select,
 .shipment-form select,
 .booking-form select {
@@ -2555,6 +2653,12 @@
 .manager-assign-manual:hover {
   color: var(--forest);
   background: #edf5ed;
+}
+
+.manager-assign-manual:disabled {
+  color: #aaa396;
+  cursor: not-allowed;
+  background: #f5f2eb;
 }
 
 .manager-bottom-grid {
@@ -4763,10 +4867,20 @@
     display: flex;
     align-items: flex-start;
     gap: 9px;
+    flex-wrap: wrap;
   }
 
   .role-page-heading .page-heading__actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
     margin-top: 0;
+  }
+
+  .hub-selector,
+  .territory-toggle {
+    min-height: 34px;
+    font-size: 8px;
   }
 
   .role-page-heading .button {

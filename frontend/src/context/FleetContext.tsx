@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Coordinates, DeliveryStop, Driver } from '../types/fleet';
+import type { City, Coordinates, DeliveryStop, Driver } from '../types/fleet';
+import { ADDITIONAL_DRIVERS, ADDITIONAL_ORDERS } from '../data/mockFleet';
+import { getEligibleDriversForLocation } from '../utils/geoFence';
 
 export type UserRole = 'MANAGER' | 'DRIVER' | 'CUSTOMER';
 export type ShipmentStatus = 'PLACED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED';
@@ -14,6 +16,7 @@ export interface FleetUser {
 }
 
 export interface CreateShipmentInput {
+  city: City;
   customerName: string;
   customerPhone: string;
   packageDescription?: string;
@@ -50,11 +53,15 @@ interface FleetContextValue {
   unassignedOrders: UnassignedOrder[];
   shipments: Shipment[];
   isSimulating: boolean;
+  selectedCity: City;
+  setSelectedCity: (city: City) => void;
+  showBoundaries: boolean;
+  setShowBoundaries: (show: boolean) => void;
   login: (email: string, role: UserRole) => void;
   signup: (name: string, email: string, role: UserRole) => void;
   logout: () => void;
   switchDemoRole: (role: UserRole) => void;
-  createShipment: (orderData: CreateShipmentInput) => Shipment;
+  createShipment: (orderData: CreateShipmentInput, driverId?: string) => Shipment;
   assignOrderToDriver: (orderId: string, driverId: string) => boolean;
   completeStopWithPOD: (driverId: string, stopId: string, otpOrSignature: string) => boolean;
   setDriverShiftStatus: (driverId: string, status: 'ON_DUTY' | 'ON_BREAK') => void;
@@ -84,6 +91,15 @@ const INITIAL_DRIVERS: Driver[] = [
   {
     id: 'drv-1',
     name: 'Rohan Kulkarni',
+    city: 'Pune',
+    territoryName: 'Hinjawadi North',
+    territoryColor: '#10B981',
+    territoryPolygon: [
+      { lat: 18.55, lng: 73.69 },
+      { lat: 18.55, lng: 73.79 },
+      { lat: 18.63, lng: 73.79 },
+      { lat: 18.63, lng: 73.69 },
+    ],
     vehicleNumber: 'MH 12 PQ 4821',
     status: 'ACTIVE',
     shiftStatus: 'ON_DUTY',
@@ -125,6 +141,15 @@ const INITIAL_DRIVERS: Driver[] = [
   {
     id: 'drv-2',
     name: 'Ananya Deshmukh',
+    city: 'Pune',
+    territoryName: 'Wakad & Baner',
+    territoryColor: '#F97316',
+    territoryPolygon: [
+      { lat: 18.53, lng: 73.73 },
+      { lat: 18.53, lng: 73.82 },
+      { lat: 18.61, lng: 73.82 },
+      { lat: 18.61, lng: 73.73 },
+    ],
     vehicleNumber: 'MH 14 KT 9076',
     status: 'ACTIVE',
     shiftStatus: 'ON_DUTY',
@@ -166,6 +191,15 @@ const INITIAL_DRIVERS: Driver[] = [
   {
     id: 'drv-3',
     name: 'Kavya Patil',
+    city: 'Pune',
+    territoryName: 'Hinjawadi West',
+    territoryColor: '#F59E0B',
+    territoryPolygon: [
+      { lat: 18.57, lng: 73.68 },
+      { lat: 18.57, lng: 73.75 },
+      { lat: 18.64, lng: 73.75 },
+      { lat: 18.64, lng: 73.68 },
+    ],
     vehicleNumber: 'MH 12 UV 3128',
     status: 'ACTIVE',
     shiftStatus: 'ON_DUTY',
@@ -197,6 +231,15 @@ const INITIAL_DRIVERS: Driver[] = [
   {
     id: 'drv-4',
     name: 'Dev Shah',
+    city: 'Pune',
+    territoryName: 'PCMC Central',
+    territoryColor: '#10B981',
+    territoryPolygon: [
+      { lat: 18.56, lng: 73.72 },
+      { lat: 18.56, lng: 73.79 },
+      { lat: 18.62, lng: 73.79 },
+      { lat: 18.62, lng: 73.72 },
+    ],
     vehicleNumber: 'MH 12 AB 6654',
     status: 'IDLE',
     shiftStatus: 'ON_BREAK',
@@ -205,6 +248,7 @@ const INITIAL_DRIVERS: Driver[] = [
     currentLocation: { lat: 18.5828, lng: 73.7464 },
     stops: [],
   },
+  ...ADDITIONAL_DRIVERS,
 ];
 
 const CREATED_AT = new Date().toISOString();
@@ -214,6 +258,7 @@ const INITIAL_ORDERS: UnassignedOrder[] = [
   {
     id: 'st-104',
     customerId: 'customer-meera',
+    city: 'Pune',
     customerName: 'Meera Joshi',
     customerPhone: '+91 98765 43211',
     pickupAddress: 'Hinjawadi Phase 2, Pune',
@@ -229,6 +274,7 @@ const INITIAL_ORDERS: UnassignedOrder[] = [
   {
     id: 'st-105',
     customerId: 'customer-arjun',
+    city: 'Pune',
     customerName: 'Arjun Mehta',
     customerPhone: '+91 98765 43212',
     pickupAddress: 'Wakad, Datta Mandir Road',
@@ -241,12 +287,18 @@ const INITIAL_ORDERS: UnassignedOrder[] = [
     createdAt: CREATED_AT,
     etaExpiresAt: minutesFromNow(32),
   },
+  ...ADDITIONAL_ORDERS.map((order) => ({
+    ...order,
+    createdAt: CREATED_AT,
+    etaExpiresAt: minutesFromNow(25),
+  })),
 ];
 
 const INITIAL_SHIPMENTS: Shipment[] = [
   {
     id: 'st-102',
     customerId: 'customer-apex',
+    city: 'Pune',
     customerName: 'Apex Electronics',
     customerPhone: '+91 98765 43210',
     pickupAddress: 'Hinjawadi Phase 1, Pune',
@@ -265,6 +317,7 @@ const INITIAL_SHIPMENTS: Shipment[] = [
   ...INITIAL_ORDERS.map((order) => ({
     id: order.id,
     customerId: order.customerId,
+    city: order.city,
     customerName: order.customerName,
     customerPhone: order.customerPhone,
     pickupAddress: order.pickupAddress,
@@ -308,6 +361,8 @@ export function FleetProvider({ children }: { children: ReactNode }) {
   const [unassignedOrders, setUnassignedOrders] = useState<UnassignedOrder[]>(INITIAL_ORDERS);
   const [shipments, setShipments] = useState<Shipment[]>(INITIAL_SHIPMENTS);
   const [isSimulating, setIsSimulating] = useState(false);
+  const [selectedCity, setSelectedCity] = useState<City>('Pune');
+  const [showBoundaries, setShowBoundaries] = useState(true);
   const nextShipmentNumber = useRef(106);
 
   const login = useCallback((email: string, role: UserRole) => {
@@ -325,22 +380,53 @@ export function FleetProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const createShipment = useCallback(
-    (orderData: CreateShipmentInput) => {
+    (orderData: CreateShipmentInput, assignedDriverId?: string) => {
       if (!currentUser) throw new Error('Sign in before creating a shipment.');
+      if (orderData.city !== selectedCity) {
+        throw new Error('Select the shipment city before creating this delivery.');
+      }
+      const eligibleDrivers = getEligibleDriversForLocation(
+        drivers.filter((driver) => driver.city === selectedCity && driver.status !== 'OFFLINE'),
+        orderData.coordinates,
+        selectedCity,
+      );
+      const assignedDriver = assignedDriverId
+        ? eligibleDrivers.find((driver) => driver.id === assignedDriverId)
+        : undefined;
+      if (assignedDriverId && !assignedDriver) {
+        throw new Error('The selected driver does not cover this delivery location.');
+      }
       const id = `st-${nextShipmentNumber.current++}`;
       const createdAt = new Date().toISOString();
       const etaExpiresAt = minutesFromNow(35);
+      const stop: DeliveryStop | undefined = assignedDriver
+        ? {
+            id,
+            sequence: assignedDriver.stops.length + 1,
+            address: orderData.dropoffAddress,
+            coordinates: orderData.coordinates,
+            status: assignedDriver.stops.some((candidate) => candidate.status === 'IN_TRANSIT')
+              ? 'PENDING'
+              : 'IN_TRANSIT',
+            customerName: orderData.customerName,
+            customerPhone: orderData.customerPhone,
+            packageWeightKg: orderData.packageWeightKg,
+          }
+        : undefined;
       const shipment: Shipment = {
         ...orderData,
+        city: selectedCity,
         id,
         customerId: currentUser.id,
-        status: 'PLACED',
+        status: assignedDriver ? 'IN_TRANSIT' : 'PLACED',
+        ...(assignedDriver && stop ? { driverId: assignedDriver.id, stopId: stop.id } : {}),
         createdAt,
         estimatedMinutes: 35,
         etaExpiresAt,
       };
       const order: UnassignedOrder = {
         ...orderData,
+        city: selectedCity,
         id,
         customerId: currentUser.id,
         initials: orderData.customerName
@@ -352,18 +438,40 @@ export function FleetProvider({ children }: { children: ReactNode }) {
         createdAt,
         etaExpiresAt,
       };
+      if (assignedDriver && stop) {
+        setDrivers((current) =>
+          current.map((driver) =>
+            driver.id === assignedDriver.id
+              ? { ...driver, status: 'ACTIVE', shiftStatus: 'ON_DUTY', stops: [...driver.stops, stop] }
+              : driver,
+          ),
+        );
+      }
       setShipments((current) => [shipment, ...current]);
-      setUnassignedOrders((current) => [order, ...current]);
+      if (!assignedDriver) setUnassignedOrders((current) => [order, ...current]);
       return shipment;
     },
-    [currentUser],
+    [currentUser, drivers, selectedCity],
   );
 
   const assignOrderToDriver = useCallback(
     (orderId: string, driverId: string) => {
       const order = unassignedOrders.find((candidate) => candidate.id === orderId);
       const driver = drivers.find((candidate) => candidate.id === driverId);
-      if (!order || !driver || driver.status === 'OFFLINE') return false;
+      const eligibleDrivers = order
+        ? getEligibleDriversForLocation(
+            drivers.filter((candidate) => candidate.city === selectedCity),
+            order.coordinates,
+            selectedCity,
+          )
+        : [];
+      if (
+        !order ||
+        order.city !== selectedCity ||
+        !driver ||
+        driver.status === 'OFFLINE' ||
+        !eligibleDrivers.some((candidate) => candidate.id === driver.id)
+      ) return false;
 
       const stop: DeliveryStop = {
         id: order.id,
@@ -400,7 +508,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       );
       return true;
     },
-    [drivers, unassignedOrders],
+    [drivers, selectedCity, unassignedOrders],
   );
 
   const completeStopWithPOD = useCallback(
@@ -489,6 +597,10 @@ export function FleetProvider({ children }: { children: ReactNode }) {
         unassignedOrders,
         shipments,
         isSimulating,
+        selectedCity,
+        setSelectedCity,
+        showBoundaries,
+        setShowBoundaries,
         login,
         signup,
         logout,

@@ -16,7 +16,7 @@ const ROLE_NAMES: Record<UserRole, string> = {
 };
 
 export function Navbar() {
-  const { currentUser, isSimulating, toggleSimulation, switchDemoRole, logout } = useFleet();
+  const { currentUser, selectedCity, isSimulating, toggleSimulation, switchDemoRole, logout } = useFleet();
   if (!currentUser) return null;
 
   return (
@@ -26,7 +26,7 @@ export function Navbar() {
       </div>
       <div className="role-navbar__workspace">
         <span className="role-navbar__workspace-dot" />
-        PUNE CENTRAL
+        {selectedCity.toUpperCase()} CENTRAL
       </div>
 
       <div className="role-switcher" role="group" aria-label="Switch demo role">
