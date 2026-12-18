@@ -173,6 +173,7 @@ async function seed() {
   const driverModel = mongoose.model(Driver.name, DriverSchema);
   const shipmentModel = mongoose.model(Shipment.name, ShipmentSchema);
   const seededDrivers = new Map<string, Types.ObjectId>();
+  const seededUsers = new Map<string, Types.ObjectId>();
 
   for (const driver of DRIVERS) {
     const saved = await driverModel.findOneAndUpdate(
@@ -219,24 +220,32 @@ async function seed() {
       passwordHash,
       ...(user.driverProfileId ? { driverProfileId: user.driverProfileId } : {}),
     };
-    await userModel.updateOne(
+    const savedUser = await userModel.findOneAndUpdate(
       { email: user.email },
       {
         $set: userFields,
         ...(!user.driverProfileId ? { $unset: { driverProfileId: 1 } } : {}),
       },
-      { upsert: true, runValidators: true },
+      { upsert: true, runValidators: true, returnDocument: 'after' },
     ).exec();
+    if (!savedUser) throw new Error(`Failed to upsert seeded user ${user.email}.`);
+    seededUsers.set(user.email, savedUser._id);
   }
+
+  const demoCustomerId = seededUsers.get('customer@logiroute.io');
+  if (!demoCustomerId) throw new Error('Failed to resolve the seeded customer account.');
 
   const now = new Date();
   const shipments = [
     {
       orderCode: 'LR-PUN-1001',
       customerName: 'Apex Electronics',
+      customerId: demoCustomerId,
+      customerPhone: '+91 98765 43210',
       city: 'Pune' as const,
       zone: 'Hinjawadi',
       address: 'Hinjawadi Phase 1, Pune',
+      pickupAddress: 'Hinjawadi Dispatch Hub, Pune',
       priority: 'Priority' as const,
       weightKg: 3.2,
       status: 'IN_TRANSIT' as const,
@@ -245,14 +254,18 @@ async function seed() {
       eta: new Date(now.getTime() + 30 * 60_000),
       deliveryOtp: '123456',
       location: { type: 'Point', coordinates: [73.7389, 18.5913] },
+      pickupLocation: { type: 'Point', coordinates: [73.726, 18.591] },
       estimatedDistanceKm: distanceEstimate('Pune', [73.7389, 18.5913]),
     },
     {
       orderCode: 'LR-PUN-1002',
       customerName: 'Kiran Stores',
+      customerId: demoCustomerId,
+      customerPhone: '+91 98765 43211',
       city: 'Pune' as const,
       zone: 'Baner',
       address: 'Baner High Street, Pune',
+      pickupAddress: 'Wakad Dispatch Hub, Pune',
       priority: 'Standard' as const,
       weightKg: 1.8,
       status: 'DELIVERED' as const,
@@ -262,48 +275,61 @@ async function seed() {
       deliveredAt: new Date(now.getTime() - 25 * 60_000),
       deliveryOtp: '123456',
       location: { type: 'Point', coordinates: [73.7868, 18.559] },
+      pickupLocation: { type: 'Point', coordinates: [73.7688, 18.5987] },
       estimatedDistanceKm: distanceEstimate('Pune', [73.7868, 18.559]),
     },
     {
       orderCode: 'LR-MUM-1001',
       customerName: 'Rhea Kapoor',
+      customerId: demoCustomerId,
+      customerPhone: '+91 90000 10001',
       city: 'Mumbai' as const,
       zone: 'Andheri West',
       address: 'Andheri West, Mumbai',
+      pickupAddress: 'Andheri Dispatch Hub, Mumbai',
       priority: 'Standard' as const,
       weightKg: 2.4,
       status: 'UNASSIGNED' as const,
       eta: new Date(now.getTime() + 45 * 60_000),
       deliveryOtp: '123456',
       location: { type: 'Point', coordinates: [72.8277, 19.1363] },
+      pickupLocation: { type: 'Point', coordinates: [72.855, 19.103] },
       estimatedDistanceKm: distanceEstimate('Mumbai', [72.8277, 19.1363]),
     },
     {
       orderCode: 'LR-BLR-1001',
       customerName: 'Meera Iyer',
+      customerId: demoCustomerId,
+      customerPhone: '+91 90000 10002',
       city: 'Bengaluru' as const,
       zone: 'Indiranagar',
       address: 'Indiranagar, Bengaluru',
+      pickupAddress: 'Indiranagar Dispatch Hub, Bengaluru',
       priority: 'Priority' as const,
       weightKg: 2.6,
       status: 'UNASSIGNED' as const,
       eta: new Date(now.getTime() + 45 * 60_000),
       deliveryOtp: '123456',
       location: { type: 'Point', coordinates: [77.6408, 12.9784] },
+      pickupLocation: { type: 'Point', coordinates: [77.6412, 12.9716] },
       estimatedDistanceKm: distanceEstimate('Bengaluru', [77.6408, 12.9784]),
     },
     {
       orderCode: 'LR-HYD-1001',
       customerName: 'Aisha Khan',
+      customerId: demoCustomerId,
+      customerPhone: '+91 90000 10003',
       city: 'Hyderabad' as const,
       zone: 'HITEC City',
       address: 'HITEC City, Hyderabad',
+      pickupAddress: 'HITEC Dispatch Hub, Hyderabad',
       priority: 'Standard' as const,
       weightKg: 4.1,
       status: 'UNASSIGNED' as const,
       eta: new Date(now.getTime() + 45 * 60_000),
       deliveryOtp: '123456',
       location: { type: 'Point', coordinates: [78.3772, 17.4435] },
+      pickupLocation: { type: 'Point', coordinates: [78.386, 17.4399] },
       estimatedDistanceKm: distanceEstimate('Hyderabad', [78.3772, 17.4435]),
     },
   ];

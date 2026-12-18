@@ -39,6 +39,7 @@ export function DriverMobileApp() {
     currentUser,
     drivers,
     isSimulating,
+    backendMode,
     setDriverShiftStatus,
     completeStopWithPOD,
   } = useFleet();
@@ -47,6 +48,7 @@ export function DriverMobileApp() {
   const [otp, setOtp] = useState('');
   const [signatureConfirmed, setSignatureConfirmed] = useState(false);
   const [podError, setPodError] = useState('');
+  const [isCompletingDelivery, setIsCompletingDelivery] = useState(false);
 
   if (!driver) return null;
 
@@ -60,27 +62,40 @@ export function DriverMobileApp() {
     ? distanceBetween(driver.currentLocation, nextStop.coordinates).toFixed(1)
     : '0.0';
 
-  const completeDelivery = (evidence: string) => {
+  const completeDelivery = async (evidence: string) => {
     if (!nextStop) return;
-    if (evidence !== 'SIGNATURE: Customer confirmed' && !/^\d{4}$/.test(evidence)) {
-      setPodError('Enter the customer’s 4-digit OTP or confirm a digital signature.');
+    const validOtp = backendMode === 'live' ? /^\d{6}$/.test(evidence) : /^\d{4}$/.test(evidence);
+    if (evidence !== 'SIGNATURE: Customer confirmed' && !validOtp) {
+      setPodError(backendMode === 'live'
+        ? 'Enter the customer’s 6-digit OTP.'
+        : 'Enter the 4-digit demo OTP or confirm a digital signature.');
       return;
     }
-    if (!completeStopWithPOD(driver.id, nextStop.id, evidence)) {
-      setPodError('Proof of delivery could not be verified. For the demo, use OTP 1234.');
-      return;
-    }
-    confetti({
-      particleCount: 85,
-      spread: 66,
-      startVelocity: 32,
-      origin: { x: 0.5, y: 0.58 },
-      colors: ['#064e3b', '#10b981', '#f97316', '#f59e0b'],
-    });
-    setPodOpen(false);
-    setOtp('');
-    setSignatureConfirmed(false);
+    setIsCompletingDelivery(true);
     setPodError('');
+    try {
+      if (!await completeStopWithPOD(driver.id, nextStop.id, evidence)) {
+        setPodError(backendMode === 'live'
+          ? 'Proof of delivery could not be verified.'
+          : 'Proof of delivery could not be verified. For the demo, use OTP 1234.');
+        return;
+      }
+      confetti({
+        particleCount: 85,
+        spread: 66,
+        startVelocity: 32,
+        origin: { x: 0.5, y: 0.58 },
+        colors: ['#064e3b', '#10b981', '#f97316', '#f59e0b'],
+      });
+      setPodOpen(false);
+      setOtp('');
+      setSignatureConfirmed(false);
+      setPodError('');
+    } catch (error) {
+      setPodError(error instanceof Error ? error.message : 'Proof of delivery could not be verified.');
+    } finally {
+      setIsCompletingDelivery(false);
+    }
   };
 
   return (
@@ -265,56 +280,67 @@ export function DriverMobileApp() {
                   <X size={18} />
                 </button>
               </div>
-              <div className="pod-demo-hint"><ShieldCheck size={16} /> Demo customer OTP <strong>1234</strong></div>
+              <div className="pod-demo-hint"><ShieldCheck size={16} />
+                {backendMode === 'live' ? 'Request the customer’s 6-digit OTP' : <>Demo customer OTP <strong>1234</strong></>}
+              </div>
               <label className="field-label pod-otp-label">
-                4-digit customer OTP
+                {backendMode === 'live' ? '6-digit customer OTP' : '4-digit customer OTP'}
                 <input
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  maxLength={4}
-                  pattern="[0-9]{4}"
+                  maxLength={backendMode === 'live' ? 6 : 4}
+                  pattern={backendMode === 'live' ? '[0-9]{6}' : '[0-9]{4}'}
                   value={otp}
                   onChange={(event) => {
-                    setOtp(event.target.value.replace(/\D/g, '').slice(0, 4));
+                    setOtp(event.target.value.replace(/\D/g, '').slice(0, backendMode === 'live' ? 6 : 4));
                     setPodError('');
                     setSignatureConfirmed(false);
                   }}
-                  placeholder="· · · ·"
+                  placeholder={backendMode === 'live' ? '· · · · · ·' : '· · · ·'}
                   aria-describedby="pod-error"
                 />
               </label>
-              <div className="pod-or"><span /> OR <span /></div>
-              <button
-                className={`signature-confirmation${signatureConfirmed ? ' signature-confirmation--checked' : ''}`}
-                type="button"
-                aria-pressed={signatureConfirmed}
-                onClick={() => {
-                  setSignatureConfirmed((current) => !current);
-                  setOtp('');
-                  setPodError('');
-                }}
-              >
-                <span className="signature-confirmation__icon"><Signature size={18} /></span>
-                <span><strong>Digital signature confirmation</strong><small>Customer confirms the delivery on device</small></span>
-                <span className="signature-confirmation__check">{signatureConfirmed && <Check size={13} />}</span>
-              </button>
-              {signatureConfirmed && (
-                <div className="signature-sample" aria-label="Digital signature confirmation preview">
-                  <svg viewBox="0 0 220 54" aria-hidden="true">
-                    <path d="M8 37c12-2 17-28 23-26 7 2-3 27 3 28 7 1 11-22 16-21 6 1-4 19 2 20 5 1 10-13 15-12 5 1 0 12 7 13 6 1 12-10 18-10 5 0 1 9 8 10 8 1 15-11 24-10 6 1 2 9 9 10 8 1 17-9 27-9 8 1 15 7 29 5"
-                      fill="none" stroke="#08785a" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" />
-                  </svg>
-                  <span>Confirmed digitally</span>
-                </div>
+              {backendMode === 'mock' && (
+                <>
+                  <div className="pod-or"><span /> OR <span /></div>
+                  <button
+                    className={`signature-confirmation${signatureConfirmed ? ' signature-confirmation--checked' : ''}`}
+                    type="button"
+                    aria-pressed={signatureConfirmed}
+                    onClick={() => {
+                      setSignatureConfirmed((current) => !current);
+                      setOtp('');
+                      setPodError('');
+                    }}
+                  >
+                    <span className="signature-confirmation__icon"><Signature size={18} /></span>
+                    <span><strong>Digital signature confirmation</strong><small>Customer confirms the delivery on device</small></span>
+                    <span className="signature-confirmation__check">{signatureConfirmed && <Check size={13} />}</span>
+                  </button>
+                  {signatureConfirmed && (
+                    <div className="signature-sample" aria-label="Digital signature confirmation preview">
+                      <svg viewBox="0 0 220 54" aria-hidden="true">
+                        <path d="M8 37c12-2 17-28 23-26 7 2-3 27 3 28 7 1 11-22 16-21 6 1-4 19 2 20 5 1 10-13 15-12 5 1 0 12 7 13 6 1 12-10 18-10 5 0 1 9 8 10 8 1 15-11 24-10 6 1 2 9 9 10 8 1 17-9 27-9 8 1 15 7 29 5"
+                          fill="none" stroke="#08785a" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" />
+                      </svg>
+                      <span>Confirmed digitally</span>
+                    </div>
+                  )}
+                </>
               )}
               {podError && <p className="pod-error" id="pod-error" role="alert">{podError}</p>}
               <button
                 className="auth-submit pod-submit"
                 type="button"
-                onClick={() => completeDelivery(signatureConfirmed ? 'SIGNATURE: Customer confirmed' : otp)}
+                disabled={isCompletingDelivery}
+                onClick={() => void completeDelivery(signatureConfirmed ? 'SIGNATURE: Customer confirmed' : otp)}
               >
                 <Package size={16} />
-                {signatureConfirmed ? 'Confirm signature & deliver' : 'Verify OTP & deliver'}
+                {isCompletingDelivery
+                  ? 'Verifying…'
+                  : signatureConfirmed
+                    ? 'Confirm signature & deliver'
+                    : 'Verify OTP & deliver'}
                 <ArrowUpRight size={16} />
               </button>
               <p className="pod-note">Delivery progress updates instantly for dispatch and the customer.</p>

@@ -16,9 +16,10 @@ import type { UserRole } from '../context/FleetContext';
 import { IsometricRouteGraphic, LogiRouteLogo } from './BrandVisuals';
 
 interface AuthScreenProps {
-  onLogin: (email: string, role: UserRole) => void;
-  onSignup: (name: string, email: string, role: UserRole) => void;
-  onDemo: (role: UserRole) => void;
+  backendError: string | null;
+  onLogin: (email: string, password: string) => Promise<void>;
+  onSignup: (name: string, email: string, password: string, role: UserRole) => Promise<void>;
+  onDemo: (role: UserRole) => Promise<void>;
 }
 
 type AuthMode = 'SIGN_IN' | 'SIGN_UP';
@@ -57,19 +58,42 @@ const DEMO_BUTTONS: Array<{ role: UserRole; label: string }> = [
   { role: 'CUSTOMER', label: 'Enter as Customer' },
 ];
 
-export function AuthScreen({ onLogin, onSignup, onDemo }: AuthScreenProps) {
+export function AuthScreen({ backendError, onLogin, onSignup, onDemo }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>('SIGN_IN');
   const [role, setRole] = useState<UserRole>('MANAGER');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (mode === 'SIGN_IN') {
-      onLogin(email, role);
-    } else {
-      onSignup(name, email, role);
+    setIsSubmitting(true);
+    setError('');
+    try {
+      if (mode === 'SIGN_IN') {
+        await onLogin(email, password);
+      } else {
+        await onSignup(name, email, password, role);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Sign-in could not be completed.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDemo = async (demoRole: UserRole) => {
+    setIsSubmitting(true);
+    setError('');
+    try {
+      await onDemo(demoRole);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Demo sign-in could not be completed.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -144,7 +168,7 @@ export function AuthScreen({ onLogin, onSignup, onDemo }: AuthScreenProps) {
             </p>
           </div>
 
-          <form className="auth-form" onSubmit={handleSubmit}>
+          <form className="auth-form" onSubmit={(event) => void handleSubmit(event)}>
             {mode === 'SIGN_UP' && (
               <label className="field-label">
                 Your name
@@ -177,9 +201,11 @@ export function AuthScreen({ onLogin, onSignup, onDemo }: AuthScreenProps) {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   name="password"
-                  placeholder={mode === 'SIGN_IN' ? 'Enter any demo password' : 'Create a password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder={mode === 'SIGN_IN' ? 'Enter your password' : 'Create a password'}
                   autoComplete={mode === 'SIGN_IN' ? 'current-password' : 'new-password'}
-                  minLength={4}
+                  minLength={8}
                   required
                 />
                 <button
@@ -218,12 +244,19 @@ export function AuthScreen({ onLogin, onSignup, onDemo }: AuthScreenProps) {
               </div>
             </fieldset>
 
-            <button className="auth-submit" type="submit">
-              {mode === 'SIGN_IN' ? 'Sign in to LogiRoute' : 'Create my account'}
+            {(error || backendError) && (
+              <p className="auth-error" role="alert">{error || backendError}</p>
+            )}
+            <button className="auth-submit" type="submit" disabled={isSubmitting}>
+              {isSubmitting
+                ? 'Connecting…'
+                : mode === 'SIGN_IN'
+                  ? 'Sign in to LogiRoute'
+                  : 'Create my account'}
               <ArrowRight size={17} />
             </button>
             <p className="auth-demo-note">
-              Demo workspace only — credentials are not sent to a server.
+              Demo accounts authenticate against the LogiRoute service. Sign-up is available for customers.
             </p>
           </form>
         </motion.div>
@@ -242,7 +275,8 @@ export function AuthScreen({ onLogin, onSignup, onDemo }: AuthScreenProps) {
                 className="instant-demo__button"
                 key={demoRole}
                 type="button"
-                onClick={() => onDemo(demoRole)}
+                disabled={isSubmitting}
+                onClick={() => void handleDemo(demoRole)}
               >
                 {label}
                 <ArrowRight size={14} />

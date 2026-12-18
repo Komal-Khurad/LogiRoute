@@ -18,6 +18,18 @@ export class Shipment {
   @Prop({ required: true, trim: true })
   customerName!: string;
 
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User', required: true, index: true })
+  customerId!: Types.ObjectId;
+
+  @Prop({ trim: true })
+  customerPhone?: string;
+
+  @Prop({ trim: true })
+  pickupAddress?: string;
+
+  @Prop({ type: GeoJsonPointSchema })
+  pickupLocation?: GeoJsonPoint;
+
   @Prop({ required: true, enum: CITIES, type: String })
   city!: City;
 

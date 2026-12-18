@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { compare, hash } from 'bcryptjs';
 import type { UserRole } from '../common/domain.js';
@@ -23,6 +23,9 @@ export class AuthService {
   ) {}
 
   async register(input: RegisterDto): Promise<{ accessToken: string; user: PublicUser }> {
+    if (input.role && input.role !== 'CUSTOMER') {
+      throw new ForbiddenException('Only customer accounts can be self-registered.');
+    }
     if (await this.usersService.findByEmail(input.email)) {
       throw new ConflictException('An account with this email already exists.');
     }

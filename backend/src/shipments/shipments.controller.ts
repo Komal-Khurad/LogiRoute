@@ -18,14 +18,20 @@ export class ShipmentsController {
   constructor(private readonly shipmentsService: ShipmentsService) {}
 
   @Get()
-  list(@Query() query: ListShipmentsQueryDto) {
-    return this.shipmentsService.list(query.city);
+  list(
+    @Query() query: ListShipmentsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.shipmentsService.list(query.city, user);
   }
 
   @Post()
   @Roles('CUSTOMER', 'MANAGER')
-  create(@Body() input: CreateShipmentDto) {
-    return this.shipmentsService.create(input);
+  create(
+    @Body() input: CreateShipmentDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.shipmentsService.create(input, user);
   }
 
   @Patch(':id/assign')

@@ -16,7 +16,15 @@ const ROLE_NAMES: Record<UserRole, string> = {
 };
 
 export function Navbar() {
-  const { currentUser, selectedCity, isSimulating, toggleSimulation, switchDemoRole, logout } = useFleet();
+  const {
+    currentUser,
+    selectedCity,
+    isSimulating,
+    backendError,
+    toggleSimulation,
+    switchDemoRole,
+    logout,
+  } = useFleet();
   if (!currentUser) return null;
 
   return (
@@ -36,7 +44,7 @@ export function Navbar() {
             key={role}
             type="button"
             aria-pressed={currentUser.role === role}
-            onClick={() => switchDemoRole(role)}
+            onClick={() => void switchDemoRole(role).catch(() => undefined)}
           >
             {label}
           </button>
@@ -67,6 +75,7 @@ export function Navbar() {
           <span>Log out</span>
         </button>
       </div>
+      {backendError && <p className="navbar-error" role="alert">{backendError}</p>}
       <span className="sr-only" aria-live="polite">Active role: {ROLE_NAMES[currentUser.role]}</span>
     </header>
   );

@@ -49,22 +49,41 @@ export class ShipmentsService {
     private readonly telemetry: TelemetryGateway,
   ) {}
 
-  list(city?: City): Promise<Shipment[]> {
+  list(city: City | undefined, actor: AuthenticatedUser): Promise<Shipment[]> {
+    const filter: Record<string, unknown> = {
+      ...(city ? { city } : {}),
+      status: { $ne: 'DELIVERED' },
+    };
+    if (actor.role === 'CUSTOMER') filter.customerId = new Types.ObjectId(actor.userId);
+    if (actor.role === 'DRIVER' && actor.driverProfileId) {
+      filter.assignedDriverId = new Types.ObjectId(actor.driverProfileId);
+    }
     return this.shipmentModel
-      .find({ ...(city ? { city } : {}), status: { $ne: 'DELIVERED' } })
+      .find(filter)
       .sort({ createdAt: -1 })
       .exec();
   }
 
-  async create(input: CreateShipmentDto): Promise<Shipment> {
+  async create(input: CreateShipmentDto, actor: AuthenticatedUser): Promise<Shipment> {
     const now = new Date();
     const orderCode = `LR-${now.getTime().toString(36).toUpperCase()}-${randomInt(100, 1000)}`;
     const shipment = await new this.shipmentModel({
       orderCode,
       customerName: input.customerName,
+      customerId: new Types.ObjectId(actor.userId),
+      ...(input.customerPhone ? { customerPhone: input.customerPhone } : {}),
       city: input.city,
       zone: input.zone,
       address: input.address,
+      ...(input.pickupAddress ? { pickupAddress: input.pickupAddress } : {}),
+      ...(input.pickupLocation
+        ? {
+            pickupLocation: {
+              type: 'Point',
+              coordinates: [input.pickupLocation.lng, input.pickupLocation.lat],
+            },
+          }
+        : {}),
       priority: input.priority,
       weightKg: input.weightKg,
       status: 'UNASSIGNED',

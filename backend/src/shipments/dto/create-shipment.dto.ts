@@ -4,6 +4,7 @@ import {
   IsLatitude,
   IsLongitude,
   IsNumber,
+  IsOptional,
   IsString,
   Length,
   Max,
@@ -29,6 +30,11 @@ export class CreateShipmentDto {
   @Length(2, 80)
   customerName!: string;
 
+  @IsOptional()
+  @IsString()
+  @Length(7, 24)
+  customerPhone?: string;
+
   @IsEnum(CITIES)
   city!: City;
 
@@ -39,6 +45,11 @@ export class CreateShipmentDto {
   @IsString()
   @Length(4, 240)
   address!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(4, 240)
+  pickupAddress?: string;
 
   @IsEnum(SHIPMENT_PRIORITIES)
   priority!: ShipmentPriority;
@@ -52,4 +63,9 @@ export class CreateShipmentDto {
   @ValidateNested()
   @Type(() => ShipmentLocationDto)
   location!: ShipmentLocationDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ShipmentLocationDto)
+  pickupLocation?: ShipmentLocationDto;
 }

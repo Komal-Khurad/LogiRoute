@@ -1,4 +1,5 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import type { AnalyticsSummary } from '../types/backend';
 
 const FUEL_DATA = [
   { driver: 'Rohan', actual: 8.4, goal: 8.2 },
@@ -7,11 +8,23 @@ const FUEL_DATA = [
   { driver: 'Dev', actual: 8.7, goal: 8.2 },
 ];
 
-export default function FuelEfficiencyChart() {
+interface FuelEfficiencyChartProps {
+  dailyFuelSeries?: AnalyticsSummary['dailyFuelSeries'];
+}
+
+export default function FuelEfficiencyChart({ dailyFuelSeries }: FuelEfficiencyChartProps) {
+  const data = dailyFuelSeries
+    ? dailyFuelSeries.map((point) => ({
+        driver: point.date.slice(5),
+        actual: point.optimizedFuelL,
+        goal: point.unoptimizedFuelL,
+      }))
+    : FUEL_DATA;
+
   return (
     <div className="fuel-chart">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={FUEL_DATA} margin={{ top: 12, right: 4, left: -18, bottom: 0 }} barGap={5}>
+        <BarChart data={data} margin={{ top: 12, right: 4, left: -18, bottom: 0 }} barGap={5}>
           <CartesianGrid vertical={false} stroke="#eee8dd" strokeDasharray="3 5" />
           <XAxis
             dataKey="driver"
@@ -21,11 +34,11 @@ export default function FuelEfficiencyChart() {
             dy={8}
           />
           <YAxis
-            domain={[0, 12]}
+            domain={[0, 'auto']}
             axisLine={false}
             tickLine={false}
             tick={{ fill: '#aaa396', fontSize: 10, fontFamily: 'Inter, sans-serif' }}
-            tickFormatter={(value: number) => `${value}`}
+            tickFormatter={(value: number) => `${value}L`}
           />
           <Tooltip
             cursor={{ fill: '#f5f0e7' }}
@@ -37,8 +50,8 @@ export default function FuelEfficiencyChart() {
               fontSize: '12px',
             }}
             formatter={(value, name) => [
-              `${value ?? 0} km/L`,
-              name === 'actual' ? 'This week' : 'Fleet goal',
+              `${value ?? 0} L`,
+              name === 'actual' ? 'Optimized fuel' : 'Unoptimized fuel',
             ]}
           />
           <Bar dataKey="actual" fill="#08785a" radius={[5, 5, 0, 0]} maxBarSize={22} />

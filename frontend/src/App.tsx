@@ -8,7 +8,7 @@ import { ManagerDashboard } from './pages/ManagerDashboard';
 import './App.css';
 
 function RoleWorkspace() {
-  const { currentUser, login, signup, switchDemoRole } = useFleet();
+  const { currentUser, login, signup, switchDemoRole, backendError } = useFleet();
 
   return (
     <MotionConfig reducedMotion="user">
@@ -41,7 +41,12 @@ function RoleWorkspace() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <AuthScreen onLogin={login} onSignup={signup} onDemo={switchDemoRole} />
+              <AuthScreen
+                backendError={backendError}
+                onLogin={login}
+                onSignup={signup}
+                onDemo={switchDemoRole}
+              />
             </motion.div>
           </AnimatePresence>
         )}

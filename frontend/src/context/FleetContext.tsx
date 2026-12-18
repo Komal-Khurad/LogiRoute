@@ -1,7 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { City, Coordinates, DeliveryStop, Driver } from '../types/fleet';
+import type { BackendAuthResponse, BackendShipment, AnalyticsSummary } from '../types/backend';
 import { ADDITIONAL_DRIVERS, ADDITIONAL_ORDERS } from '../data/mockFleet';
+import {
+  AUTH_TOKEN_KEY,
+  AUTH_USER_KEY,
+  analyticsApi,
+  authApi,
+  driversApi,
+  getApiErrorMessage,
+  isBackendUnavailable,
+  shipmentsApi,
+} from '../services/api';
+import { mapBackendDriver, mapBackendOrder, mapBackendShipment, mapBackendShipmentStop } from '../utils/geoMapper';
+import { useFleetSocket } from '../hooks/useFleetSocket';
+import type { DriverLocationUpdatedEvent, ShipmentStatusUpdatedEvent } from '../hooks/useFleetSocket';
 import { getEligibleDriversForLocation } from '../utils/geoFence';
 
 export type UserRole = 'MANAGER' | 'DRIVER' | 'CUSTOMER';
@@ -53,17 +67,20 @@ interface FleetContextValue {
   unassignedOrders: UnassignedOrder[];
   shipments: Shipment[];
   isSimulating: boolean;
+  backendMode: 'live' | 'mock';
+  backendError: string | null;
+  analyticsSummary: AnalyticsSummary | null;
   selectedCity: City;
   setSelectedCity: (city: City) => void;
   showBoundaries: boolean;
   setShowBoundaries: (show: boolean) => void;
-  login: (email: string, role: UserRole) => void;
-  signup: (name: string, email: string, role: UserRole) => void;
+  login: (email: string, password: string) => Promise<void>;
+  signup: (name: string, email: string, password: string, role: UserRole) => Promise<void>;
   logout: () => void;
-  switchDemoRole: (role: UserRole) => void;
-  createShipment: (orderData: CreateShipmentInput, driverId?: string) => Shipment;
-  assignOrderToDriver: (orderId: string, driverId: string) => boolean;
-  completeStopWithPOD: (driverId: string, stopId: string, otpOrSignature: string) => boolean;
+  switchDemoRole: (role: UserRole) => Promise<void>;
+  createShipment: (orderData: CreateShipmentInput, driverId?: string) => Promise<Shipment>;
+  assignOrderToDriver: (orderId: string, driverId: string) => Promise<boolean>;
+  completeStopWithPOD: (driverId: string, stopId: string, otpOrSignature: string) => Promise<boolean>;
   setDriverShiftStatus: (driverId: string, status: 'ON_DUTY' | 'ON_BREAK') => void;
   toggleSimulation: () => void;
 }
@@ -86,6 +103,46 @@ const DEMO_ACCOUNTS: Record<UserRole, Omit<FleetUser, 'role'>> = {
     email: 'apex@logiroute.demo',
   },
 };
+
+const DEMO_CREDENTIALS: Record<UserRole, { email: string; password: string }> = {
+  MANAGER: { email: 'manager@logiroute.io', password: 'Password123!' },
+  DRIVER: { email: 'driver@logiroute.io', password: 'Password123!' },
+  CUSTOMER: { email: 'customer@logiroute.io', password: 'Password123!' },
+};
+
+function isFleetUser(value: unknown): value is FleetUser {
+  if (typeof value !== 'object' || value === null) return false;
+  const user = value as Record<string, unknown>;
+  return (
+    typeof user.id === 'string' &&
+    typeof user.name === 'string' &&
+    typeof user.email === 'string' &&
+    (user.role === 'MANAGER' || user.role === 'DRIVER' || user.role === 'CUSTOMER') &&
+    (user.driverId === undefined || typeof user.driverId === 'string')
+  );
+}
+
+function getStoredUser(): FleetUser | null {
+  const stored = localStorage.getItem(AUTH_USER_KEY);
+  if (!stored) return null;
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    if (isFleetUser(parsed)) return parsed;
+  } catch {
+    localStorage.removeItem(AUTH_USER_KEY);
+  }
+  return null;
+}
+
+function mapAuthUser(response: BackendAuthResponse): FleetUser {
+  return {
+    id: response.user.id,
+    name: response.user.name,
+    email: response.user.email,
+    role: response.user.role,
+    ...(response.user.driverProfileId ? { driverId: response.user.driverProfileId } : {}),
+  };
+}
 
 const INITIAL_DRIVERS: Driver[] = [
   {
@@ -333,129 +390,382 @@ const INITIAL_SHIPMENTS: Shipment[] = [
   })),
 ];
 
-function createUser(email: string, role: UserRole, name?: string): FleetUser {
-  const normalizedEmail = email.trim().toLowerCase();
-  const demo = DEMO_ACCOUNTS[role];
-  if (normalizedEmail === demo.email) return { ...demo, role };
-
-  const identity = normalizedEmail.split('@')[0] || 'demo-user';
-  const id = role === 'DRIVER' ? 'driver-demo' : `${role.toLowerCase()}-${identity.replace(/[^a-z0-9]/g, '-')}`;
-  const displayName =
-    role === 'DRIVER'
-      ? 'Rohan Kulkarni'
-      : name?.trim() || identity.replace(/[._-]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-  return {
-    id,
-    name: displayName,
-    email: normalizedEmail,
-    role,
-    ...(role === 'DRIVER' ? { driverId: 'drv-1' } : {}),
-  };
-}
-
 const FleetContext = createContext<FleetContextValue | null>(null);
 
 export function FleetProvider({ children }: { children: ReactNode }) {
-  const [currentUser, setCurrentUser] = useState<FleetUser | null>(null);
+  const [currentUser, setCurrentUser] = useState<FleetUser | null>(() => getStoredUser());
   const [drivers, setDrivers] = useState<Driver[]>(INITIAL_DRIVERS);
   const [unassignedOrders, setUnassignedOrders] = useState<UnassignedOrder[]>(INITIAL_ORDERS);
   const [shipments, setShipments] = useState<Shipment[]>(INITIAL_SHIPMENTS);
+  const [analyticsSummary, setAnalyticsSummary] = useState<AnalyticsSummary | null>(null);
+  const [backendMode, setBackendMode] = useState<'live' | 'mock'>(() =>
+    localStorage.getItem(AUTH_TOKEN_KEY) ? 'live' : 'mock',
+  );
+  const [backendError, setBackendError] = useState<string | null>(null);
   const [isSimulating, setIsSimulating] = useState(false);
   const [selectedCity, setSelectedCity] = useState<City>('Pune');
   const [showBoundaries, setShowBoundaries] = useState(true);
   const nextShipmentNumber = useRef(106);
+  const latestFetchId = useRef(0);
+  const hasLoadedLiveData = useRef(false);
+  const driversRef = useRef(drivers);
 
-  const login = useCallback((email: string, role: UserRole) => {
-    setCurrentUser(createUser(email, role));
+  useEffect(() => {
+    driversRef.current = drivers;
+  }, [drivers]);
+
+  const resetMockData = useCallback(() => {
+    hasLoadedLiveData.current = false;
+    setDrivers(INITIAL_DRIVERS);
+    setUnassignedOrders(INITIAL_ORDERS);
+    setShipments(INITIAL_SHIPMENTS);
+    setAnalyticsSummary(null);
   }, []);
 
-  const signup = useCallback((name: string, email: string, role: UserRole) => {
-    setCurrentUser(createUser(email, role, name));
+  const enterMockMode = useCallback((resetData: boolean) => {
+    setBackendMode('mock');
+    setBackendError(null);
+    setAnalyticsSummary(null);
+    if (resetData) resetMockData();
+  }, [resetMockData]);
+
+  const saveSession = useCallback((response: BackendAuthResponse) => {
+    const user = mapAuthUser(response);
+    localStorage.setItem(AUTH_TOKEN_KEY, response.accessToken);
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+    setCurrentUser(user);
+    setBackendMode('live');
+    setBackendError(null);
   }, []);
 
-  const logout = useCallback(() => setCurrentUser(null), []);
+  const login = useCallback(async (email: string, password: string) => {
+    try {
+      saveSession(await authApi.login(email, password));
+    } catch (error) {
+      const message = isBackendUnavailable(error)
+        ? 'LogiRoute backend is unavailable. Try Instant Demo Access to use mock data offline.'
+        : getApiErrorMessage(error);
+      setBackendError(message);
+      throw new Error(message);
+    }
+  }, [saveSession]);
 
-  const switchDemoRole = useCallback((role: UserRole) => {
-    setCurrentUser({ ...DEMO_ACCOUNTS[role], role });
+  const signup = useCallback(async (
+    name: string,
+    email: string,
+    password: string,
+    role: UserRole,
+  ) => {
+    try {
+      saveSession(await authApi.register(name, email, password, role));
+    } catch (error) {
+      const message = getApiErrorMessage(error);
+      setBackendError(message);
+      throw new Error(message);
+    }
+  }, [saveSession]);
+
+  const logout = useCallback(() => {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    localStorage.removeItem(AUTH_USER_KEY);
+    setCurrentUser(null);
+    enterMockMode(true);
+  }, [enterMockMode]);
+
+  const switchDemoRole = useCallback(async (role: UserRole) => {
+    const credentials = DEMO_CREDENTIALS[role];
+    try {
+      saveSession(await authApi.login(credentials.email, credentials.password));
+    } catch (error) {
+      if (!isBackendUnavailable(error)) {
+        const message = getApiErrorMessage(error);
+        setBackendError(message);
+        throw new Error(message);
+      }
+
+      const demoUser: FleetUser = { ...DEMO_ACCOUNTS[role], role };
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(demoUser));
+      setCurrentUser(demoUser);
+      enterMockMode(true);
+    }
+  }, [enterMockMode, saveSession]);
+
+  const refreshFleet = useCallback(async () => {
+    if (!currentUser || backendMode !== 'live') return;
+    const fetchId = ++latestFetchId.current;
+    try {
+      const [backendDrivers, backendShipments, summary] = await Promise.all([
+        driversApi.getByCity(selectedCity),
+        shipmentsApi.getByCity(selectedCity),
+        currentUser.role === 'MANAGER'
+          ? analyticsApi.getSummary(selectedCity)
+          : Promise.resolve(null),
+      ]);
+      if (fetchId !== latestFetchId.current) return;
+
+      const mappedShipments = backendShipments.map(mapBackendShipment);
+      setDrivers(backendDrivers.map((driver) => mapBackendDriver(driver, backendShipments)));
+      setShipments(mappedShipments);
+      setUnassignedOrders(
+        backendShipments
+          .filter((shipment) => shipment.status === 'UNASSIGNED')
+          .map(mapBackendOrder),
+      );
+      setAnalyticsSummary(summary);
+      hasLoadedLiveData.current = true;
+      setBackendError(null);
+      setBackendMode('live');
+    } catch (error) {
+      if (fetchId !== latestFetchId.current) return;
+      if (isBackendUnavailable(error)) {
+        enterMockMode(!hasLoadedLiveData.current);
+        return;
+      }
+      const message = getApiErrorMessage(error);
+      setBackendError(message);
+      throw error;
+    }
+  }, [backendMode, currentUser, enterMockMode, selectedCity]);
+
+  useEffect(() => {
+    if (!currentUser) {
+      latestFetchId.current += 1;
+      return;
+    }
+    if (backendMode !== 'live') return;
+    const timer = window.setTimeout(() => {
+      void refreshFleet().catch(() => undefined);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      latestFetchId.current += 1;
+    };
+  }, [backendMode, currentUser, refreshFleet]);
+
+  const applyBackendShipment = useCallback((document: BackendShipment): Shipment => {
+    const shipment = mapBackendShipment(document);
+    setShipments((current) => [
+      shipment,
+      ...current.filter((candidate) => candidate.id !== shipment.id),
+    ]);
+    if (document.status === 'UNASSIGNED') {
+      const order = mapBackendOrder(document);
+      setUnassignedOrders((current) => [
+        order,
+        ...current.filter((candidate) => candidate.id !== order.id),
+      ]);
+    } else {
+      setUnassignedOrders((current) => current.filter((order) => order.id !== shipment.id));
+    }
+    if (document.assignedDriverId) {
+      const stop = mapBackendShipmentStop(document);
+      setDrivers((current) =>
+        current.map((driver) =>
+          driver.id !== document.assignedDriverId
+            ? driver
+            : {
+                ...driver,
+                status: document.status === 'DELIVERED' ? driver.status : 'ACTIVE',
+                shiftStatus: document.status === 'DELIVERED' ? driver.shiftStatus : 'ON_DUTY',
+                stops: [
+                  ...driver.stops.filter((candidate) => candidate.id !== stop.id),
+                  stop,
+                ].sort((a, b) => a.sequence - b.sequence),
+              },
+        ),
+      );
+    }
+    return shipment;
   }, []);
+
+  const onDriverLocationUpdated = useCallback((event: DriverLocationUpdatedEvent) => {
+    setDrivers((current) =>
+      current.map((driver) =>
+        driver.id === event.driverId && driver.city === event.city
+          ? {
+              ...driver,
+              currentLocation: {
+                lng: event.coordinates[0],
+                lat: event.coordinates[1],
+              },
+            }
+          : driver,
+      ),
+    );
+  }, []);
+
+  const onShipmentStatusUpdated = useCallback((event: ShipmentStatusUpdatedEvent) => {
+    const status: ShipmentStatus = event.status === 'UNASSIGNED'
+      ? 'PLACED'
+      : event.status === 'PENDING'
+        ? 'PICKED_UP'
+        : event.status;
+    setShipments((current) =>
+      current.map((shipment) =>
+        shipment.id !== event.shipmentId
+          ? shipment
+          : {
+              ...shipment,
+              status,
+              ...(event.driverId ? { driverId: event.driverId, stopId: event.shipmentId } : {}),
+            },
+      ),
+    );
+    if (event.status === 'UNASSIGNED') {
+      const shipment = shipments.find((candidate) => candidate.id === event.shipmentId);
+      if (shipment) {
+        setUnassignedOrders((current) => [
+          { ...shipment, initials: shipment.customerName.slice(0, 2).toUpperCase() },
+          ...current.filter((order) => order.id !== event.shipmentId),
+        ]);
+      }
+    } else {
+      setUnassignedOrders((current) => current.filter((order) => order.id !== event.shipmentId));
+    }
+    if (event.driverId) {
+      setDrivers((current) =>
+        current.map((driver) => {
+          if (driver.id !== event.driverId) return driver;
+          return {
+            ...driver,
+            stops: driver.stops.map((stop) =>
+              stop.id === event.shipmentId
+                ? {
+                    ...stop,
+                    status: event.status === 'DELIVERED'
+                      ? 'DELIVERED'
+                      : event.status === 'IN_TRANSIT'
+                        ? 'IN_TRANSIT'
+                        : 'PENDING',
+                  }
+                : stop,
+            ),
+          };
+        }),
+      );
+    }
+    void refreshFleet().catch(() => undefined);
+  }, [refreshFleet, shipments]);
+
+  useFleetSocket({
+    enabled: backendMode === 'live' && currentUser !== null,
+    onDriverLocationUpdated,
+    onShipmentStatusUpdated,
+  });
 
   const createShipment = useCallback(
-    (orderData: CreateShipmentInput, assignedDriverId?: string) => {
+    async (orderData: CreateShipmentInput, assignedDriverId?: string): Promise<Shipment> => {
       if (!currentUser) throw new Error('Sign in before creating a shipment.');
       if (orderData.city !== selectedCity) {
         throw new Error('Select the shipment city before creating this delivery.');
       }
-      const eligibleDrivers = getEligibleDriversForLocation(
-        drivers.filter((driver) => driver.city === selectedCity && driver.status !== 'OFFLINE'),
-        orderData.coordinates,
-        selectedCity,
-      );
-      const assignedDriver = assignedDriverId
-        ? eligibleDrivers.find((driver) => driver.id === assignedDriverId)
-        : undefined;
-      if (assignedDriverId && !assignedDriver) {
-        throw new Error('The selected driver does not cover this delivery location.');
-      }
-      const id = `st-${nextShipmentNumber.current++}`;
-      const createdAt = new Date().toISOString();
-      const etaExpiresAt = minutesFromNow(35);
-      const stop: DeliveryStop | undefined = assignedDriver
-        ? {
-            id,
-            sequence: assignedDriver.stops.length + 1,
-            address: orderData.dropoffAddress,
-            coordinates: orderData.coordinates,
-            status: assignedDriver.stops.some((candidate) => candidate.status === 'IN_TRANSIT')
-              ? 'PENDING'
-              : 'IN_TRANSIT',
-            customerName: orderData.customerName,
-            customerPhone: orderData.customerPhone,
-            packageWeightKg: orderData.packageWeightKg,
-          }
-        : undefined;
-      const shipment: Shipment = {
-        ...orderData,
-        city: selectedCity,
-        id,
-        customerId: currentUser.id,
-        status: assignedDriver ? 'IN_TRANSIT' : 'PLACED',
-        ...(assignedDriver && stop ? { driverId: assignedDriver.id, stopId: stop.id } : {}),
-        createdAt,
-        estimatedMinutes: 35,
-        etaExpiresAt,
-      };
-      const order: UnassignedOrder = {
-        ...orderData,
-        city: selectedCity,
-        id,
-        customerId: currentUser.id,
-        initials: orderData.customerName
-          .split(/\s+/)
-          .map((part) => part[0] ?? '')
-          .slice(0, 2)
-          .join('')
-          .toUpperCase(),
-        createdAt,
-        etaExpiresAt,
-      };
-      if (assignedDriver && stop) {
-        setDrivers((current) =>
-          current.map((driver) =>
-            driver.id === assignedDriver.id
-              ? { ...driver, status: 'ACTIVE', shiftStatus: 'ON_DUTY', stops: [...driver.stops, stop] }
-              : driver,
-          ),
+      const createMockShipment = (assignmentId?: string): Shipment => {
+        const eligibleDrivers = getEligibleDriversForLocation(
+          drivers.filter((driver) => driver.city === selectedCity && driver.status !== 'OFFLINE'),
+          orderData.coordinates,
+          selectedCity,
         );
+        const assignedDriver = assignmentId
+          ? eligibleDrivers.find((driver) => driver.id === assignmentId)
+          : undefined;
+        const id = `st-${nextShipmentNumber.current++}`;
+        const createdAt = new Date().toISOString();
+        const etaExpiresAt = minutesFromNow(35);
+        const stop: DeliveryStop | undefined = assignedDriver
+          ? {
+              id,
+              sequence: assignedDriver.stops.length + 1,
+              address: orderData.dropoffAddress,
+              coordinates: orderData.coordinates,
+              status: assignedDriver.stops.some((candidate) => candidate.status === 'IN_TRANSIT')
+                ? 'PENDING'
+                : 'IN_TRANSIT',
+              customerName: orderData.customerName,
+              customerPhone: orderData.customerPhone,
+              packageWeightKg: orderData.packageWeightKg,
+            }
+          : undefined;
+        const shipment: Shipment = {
+          ...orderData,
+          id,
+          customerId: currentUser.id,
+          status: assignedDriver ? 'IN_TRANSIT' : 'PLACED',
+          ...(assignedDriver && stop ? { driverId: assignedDriver.id, stopId: stop.id } : {}),
+          createdAt,
+          estimatedMinutes: 35,
+          etaExpiresAt,
+        };
+        const order: UnassignedOrder = {
+          ...orderData,
+          id,
+          customerId: currentUser.id,
+          initials: orderData.customerName
+            .split(/\s+/)
+            .map((part) => part[0] ?? '')
+            .slice(0, 2)
+            .join('')
+            .toUpperCase(),
+          createdAt,
+          etaExpiresAt,
+        };
+        if (assignmentId && !assignedDriver) throw new Error('No eligible mock driver covers this delivery location.');
+        if (assignedDriver && stop) {
+          setDrivers((current) =>
+            current.map((driver) =>
+              driver.id === assignedDriver.id
+                ? { ...driver, status: 'ACTIVE', shiftStatus: 'ON_DUTY', stops: [...driver.stops, stop] }
+                : driver,
+            ),
+          );
+        }
+        setShipments((current) => [shipment, ...current]);
+        if (!assignedDriver) setUnassignedOrders((current) => [order, ...current]);
+        return shipment;
+      };
+
+      if (backendMode === 'mock') return createMockShipment(assignedDriverId);
+      const payload = {
+        customerName: orderData.customerName,
+        customerPhone: orderData.customerPhone,
+        city: orderData.city,
+        zone: orderData.dropoffAddress.split(',')[0]?.trim() || orderData.city,
+        address: orderData.dropoffAddress,
+        pickupAddress: orderData.pickupAddress,
+        pickupLocation: orderData.pickupCoordinates,
+        priority: orderData.priority,
+        weightKg: orderData.packageWeightKg,
+        location: orderData.coordinates,
+      };
+      let created: BackendShipment;
+      try {
+        created = await shipmentsApi.create(payload);
+      } catch (error) {
+        if (isBackendUnavailable(error)) {
+          enterMockMode(!hasLoadedLiveData.current);
+          return createMockShipment();
+        }
+        setBackendError(getApiErrorMessage(error));
+        throw error;
       }
-      setShipments((current) => [shipment, ...current]);
-      if (!assignedDriver) setUnassignedOrders((current) => [order, ...current]);
-      return shipment;
+
+      if (!assignedDriverId) return applyBackendShipment(created);
+      try {
+        return applyBackendShipment(await shipmentsApi.assign(created._id, assignedDriverId));
+      } catch (error) {
+        if (isBackendUnavailable(error)) {
+          setBackendMode('mock');
+          return applyBackendShipment(created);
+        }
+        setBackendError(getApiErrorMessage(error));
+        throw error;
+      }
     },
-    [currentUser, drivers, selectedCity],
+    [applyBackendShipment, backendMode, currentUser, drivers, enterMockMode, selectedCity],
   );
 
   const assignOrderToDriver = useCallback(
-    (orderId: string, driverId: string) => {
+    async (orderId: string, driverId: string): Promise<boolean> => {
       const order = unassignedOrders.find((candidate) => candidate.id === orderId);
       const driver = drivers.find((candidate) => candidate.id === driverId);
       const eligibleDrivers = order
@@ -473,6 +783,19 @@ export function FleetProvider({ children }: { children: ReactNode }) {
         !eligibleDrivers.some((candidate) => candidate.id === driver.id)
       ) return false;
 
+      if (backendMode === 'live') {
+        try {
+          applyBackendShipment(await shipmentsApi.assign(orderId, driverId));
+          return true;
+        } catch (error) {
+          if (!isBackendUnavailable(error)) {
+            setBackendError(getApiErrorMessage(error));
+            throw error;
+          }
+          enterMockMode(!hasLoadedLiveData.current);
+        }
+      }
+
       const stop: DeliveryStop = {
         id: order.id,
         sequence: driver.stops.length + 1,
@@ -485,16 +808,10 @@ export function FleetProvider({ children }: { children: ReactNode }) {
         customerPhone: order.customerPhone,
         packageWeightKg: order.packageWeightKg,
       };
-
       setDrivers((current) =>
         current.map((candidate) =>
           candidate.id === driverId
-            ? {
-                ...candidate,
-                status: 'ACTIVE',
-                shiftStatus: 'ON_DUTY',
-                stops: [...candidate.stops, stop],
-              }
+            ? { ...candidate, status: 'ACTIVE', shiftStatus: 'ON_DUTY', stops: [...candidate.stops, stop] }
             : candidate,
         ),
       );
@@ -508,16 +825,36 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       );
       return true;
     },
-    [drivers, selectedCity, unassignedOrders],
+    [applyBackendShipment, backendMode, drivers, enterMockMode, selectedCity, setBackendError, unassignedOrders],
   );
 
   const completeStopWithPOD = useCallback(
-    (driverId: string, stopId: string, otpOrSignature: string) => {
+    async (driverId: string, stopId: string, otpOrSignature: string): Promise<boolean> => {
       const evidence = otpOrSignature.trim();
-      const method = evidence === '1234' ? 'OTP' : evidence.startsWith('SIGNATURE:') ? 'SIGNATURE' : null;
+      const method = evidence === '1234' || evidence === '123456'
+        ? 'OTP'
+        : evidence.startsWith('SIGNATURE:')
+          ? 'SIGNATURE'
+          : null;
       const driver = drivers.find((candidate) => candidate.id === driverId);
       const stop = driver?.stops.find((candidate) => candidate.id === stopId);
       if (!method || !driver || !stop || stop.status === 'DELIVERED') return false;
+
+      if (backendMode === 'live') {
+        if (method !== 'OTP' || !/^\d{6}$/.test(evidence)) {
+          throw new Error('Live proof of delivery requires the customer’s 6-digit OTP.');
+        }
+        try {
+          applyBackendShipment(await shipmentsApi.deliver(stopId, evidence));
+          return true;
+        } catch (error) {
+          if (!isBackendUnavailable(error)) {
+            setBackendError(getApiErrorMessage(error));
+            throw error;
+          }
+          enterMockMode(!hasLoadedLiveData.current);
+        }
+      }
 
       const pod: NonNullable<DeliveryStop['proofOfDelivery']> = {
         method,
@@ -533,8 +870,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
                 stops: candidate.stops.map((candidateStop) =>
                   candidateStop.id === stopId
                     ? { ...candidateStop, status: 'DELIVERED', proofOfDelivery: pod }
-                    : candidateStop.id !== stopId &&
-                        candidateStop.status === 'PENDING' &&
+                    : candidateStop.status === 'PENDING' &&
                         candidateStop.sequence === stop.sequence + 1
                       ? { ...candidateStop, status: 'IN_TRANSIT' }
                       : candidateStop,
@@ -551,7 +887,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       );
       return true;
     },
-    [drivers],
+    [applyBackendShipment, backendMode, drivers, enterMockMode, setBackendError],
   );
 
   const setDriverShiftStatus = useCallback((driverId: string, status: 'ON_DUTY' | 'ON_BREAK') => {
@@ -571,23 +907,38 @@ export function FleetProvider({ children }: { children: ReactNode }) {
     let tick = 0;
     const timer = window.setInterval(() => {
       tick += 1;
-      setDrivers((current) =>
-        current.map((driver, index) => {
-          if (driver.status !== 'ACTIVE' || driver.shiftStatus === 'ON_BREAK') return driver;
-          const phase = tick * 0.62 + index * 1.7;
-          return {
-            ...driver,
-            currentLocation: {
-              lat: driver.currentLocation.lat + Math.sin(phase) * 0.00007,
-              lng: driver.currentLocation.lng + Math.cos(phase) * 0.00009,
-            },
-            distanceDrivenKm: (driver.distanceDrivenKm ?? 0) + 0.03,
-          };
-        }),
-      );
+      const updatedDrivers: Driver[] = [];
+      const changedLocations: Array<{ driver: Driver; lat: number; lng: number }> = [];
+      for (const [index, driver] of driversRef.current.entries()) {
+        if (driver.status !== 'ACTIVE' || driver.shiftStatus === 'ON_BREAK') {
+          updatedDrivers.push(driver);
+          continue;
+        }
+        const phase = tick * 0.62 + index * 1.7;
+        const lat = driver.currentLocation.lat + Math.sin(phase) * 0.00007;
+        const lng = driver.currentLocation.lng + Math.cos(phase) * 0.00009;
+        const updated = {
+          ...driver,
+          currentLocation: { lat, lng },
+          distanceDrivenKm: (driver.distanceDrivenKm ?? 0) + 0.03,
+        };
+        updatedDrivers.push(updated);
+        changedLocations.push({ driver: updated, lat, lng });
+      }
+      driversRef.current = updatedDrivers;
+      setDrivers(updatedDrivers);
+      if (backendMode !== 'live') return;
+
+      for (const location of changedLocations) {
+        if (currentUser?.role === 'DRIVER' && currentUser.driverId !== location.driver.id) continue;
+        void driversApi.updateLocation(location.driver.id, location.lng, location.lat).catch((error: unknown) => {
+          if (isBackendUnavailable(error)) enterMockMode(!hasLoadedLiveData.current);
+          else setBackendError(getApiErrorMessage(error));
+        });
+      }
     }, 2200);
     return () => window.clearInterval(timer);
-  }, [isSimulating]);
+  }, [backendMode, currentUser, enterMockMode, isSimulating]);
 
   return (
     <FleetContext.Provider
@@ -597,6 +948,9 @@ export function FleetProvider({ children }: { children: ReactNode }) {
         unassignedOrders,
         shipments,
         isSimulating,
+        backendMode,
+        backendError,
+        analyticsSummary,
         selectedCity,
         setSelectedCity,
         showBoundaries,
@@ -621,8 +975,4 @@ export function useFleet() {
   const context = useContext(FleetContext);
   if (!context) throw new Error('useFleet must be used within a FleetProvider.');
   return context;
-}
-
-export function getDemoUser(role: UserRole) {
-  return { ...DEMO_ACCOUNTS[role], role };
 }

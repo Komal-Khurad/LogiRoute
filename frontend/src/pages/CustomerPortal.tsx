@@ -39,6 +39,8 @@ export function CustomerPortal() {
   const [packageWeight, setPackageWeight] = useState('2.0');
   const [phone, setPhone] = useState('');
   const [bookingNotice, setBookingNotice] = useState('');
+  const [bookingError, setBookingError] = useState('');
+  const [isBooking, setIsBooking] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const neighborhoods = CITY_HUBS[selectedCity].neighborhoods;
 
@@ -70,30 +72,38 @@ export function CustomerPortal() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const submitBooking = (event: FormEvent<HTMLFormElement>) => {
+  const submitBooking = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const result = createShipment({
-      customerName: currentUser?.name ?? 'New customer',
-      customerPhone: phone.trim() || '+91 90000 00000',
-      city: selectedCity,
-      packageDescription: packageDescription.trim(),
-      pickupAddress: `${pickupZone}, ${selectedCity}`,
-      dropoffAddress: `${dropoffZone}, ${selectedCity}`,
-      pickupCoordinates: neighborhoods[pickupZone] ?? CITY_HUBS[selectedCity].center,
-      coordinates: neighborhoods[dropoffZone] ?? CITY_HUBS[selectedCity].center,
-      packageWeightKg: Number(packageWeight),
-      priority: 'Standard',
-    });
-    setSelectedShipmentId(result.id);
-    setPackageDescription('');
-    setBookingNotice(`Shipment #${result.id} added to dispatch. A driver will be assigned shortly.`);
-    confetti({
-      particleCount: 48,
-      spread: 52,
-      startVelocity: 26,
-      origin: { x: 0.76, y: 0.72 },
-      colors: ['#064e3b', '#10b981', '#f97316', '#f59e0b'],
-    });
+    setIsBooking(true);
+    setBookingError('');
+    try {
+      const result = await createShipment({
+        customerName: currentUser?.name ?? 'New customer',
+        customerPhone: phone.trim() || '+91 90000 00000',
+        city: selectedCity,
+        packageDescription: packageDescription.trim(),
+        pickupAddress: `${pickupZone}, ${selectedCity}`,
+        dropoffAddress: `${dropoffZone}, ${selectedCity}`,
+        pickupCoordinates: neighborhoods[pickupZone] ?? CITY_HUBS[selectedCity].center,
+        coordinates: neighborhoods[dropoffZone] ?? CITY_HUBS[selectedCity].center,
+        packageWeightKg: Number(packageWeight),
+        priority: 'Standard',
+      });
+      setSelectedShipmentId(result.id);
+      setPackageDescription('');
+      setBookingNotice(`Shipment #${result.id} added to dispatch. A driver will be assigned shortly.`);
+      confetti({
+        particleCount: 48,
+        spread: 52,
+        startVelocity: 26,
+        origin: { x: 0.76, y: 0.72 },
+        colors: ['#064e3b', '#10b981', '#f97316', '#f59e0b'],
+      });
+    } catch (error) {
+      setBookingError(error instanceof Error ? error.message : 'Booking could not be completed.');
+    } finally {
+      setIsBooking(false);
+    }
   };
 
   return (
@@ -215,7 +225,7 @@ export function CustomerPortal() {
               <h2>Book a delivery.</h2>
               <p>Choose a city and neighborhood for your pickup and drop-off.</p>
             </div>
-            <form className="booking-form" onSubmit={submitBooking}>
+            <form className="booking-form" onSubmit={(event) => void submitBooking(event)}>
               <label className="field-label">City hub
                 <span className="zone-select-wrap"><MapPin size={15} />
                   <select
@@ -258,8 +268,9 @@ export function CustomerPortal() {
               </div>
               <div className="booking-estimate"><Clock3 size={15} /><span>Typical delivery time</span><strong>30–45 min</strong></div>
               {bookingNotice && <p className="booking-success" role="status"><CheckCircle2 size={15} /> {bookingNotice}</p>}
-              <button className="auth-submit booking-submit" type="submit">
-                Book this delivery <ArrowUpRight size={16} />
+              {bookingError && <p className="manager-feedback manager-feedback--error" role="alert">{bookingError}</p>}
+              <button className="auth-submit booking-submit" type="submit" disabled={isBooking}>
+                {isBooking ? 'Booking…' : 'Book this delivery'} <ArrowUpRight size={16} />
               </button>
               <p className="booking-assurance"><ShieldCheck size={13} /> Your booking appears in dispatch instantly.</p>
             </form>

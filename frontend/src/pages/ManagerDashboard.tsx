@@ -82,10 +82,12 @@ export function ManagerDashboard() {
     drivers,
     unassignedOrders,
     shipments,
+    analyticsSummary,
     selectedCity,
     setSelectedCity,
     showBoundaries,
     setShowBoundaries,
+    backendError,
     assignOrderToDriver,
     createShipment,
   } = useFleet();
@@ -96,6 +98,8 @@ export function ManagerDashboard() {
   const [form, setForm] = useState<ShipmentFormState>(() => initialForm(selectedCity));
   const [shipmentDriverId, setShipmentDriverId] = useState('');
   const [notice, setNotice] = useState('');
+  const [shipmentError, setShipmentError] = useState('');
+  const [isSubmittingShipment, setIsSubmittingShipment] = useState(false);
   const cityDrivers = drivers.filter((driver) => driver.city === selectedCity);
   const cityOrders = unassignedOrders.filter((order) => order.city === selectedCity);
   const selectedDriver = cityDrivers.find((driver) => driver.id === selectedDriverId) ?? cityDrivers[0];
@@ -103,6 +107,7 @@ export function ManagerDashboard() {
     .filter((driver) => driver.city === selectedCity && driver.status !== 'OFFLINE');
   const shipmentDriver = shipmentEligibleDrivers.find((driver) => driver.id === shipmentDriverId);
   const activeDrivers = cityDrivers.filter((driver) => driver.status === 'ACTIVE').length;
+  const displayedActiveDrivers = analyticsSummary?.fleet.statusBreakdown.ACTIVE ?? activeDrivers;
   const deliveredStops = cityDrivers.reduce(
     (total, driver) => total + driver.stops.filter((stop) => stop.status === 'DELIVERED').length,
     0,
@@ -119,28 +124,44 @@ export function ManagerDashboard() {
     setShipmentDriverId('');
   };
 
-  const assignSmart = (order: UnassignedOrder) => {
+  const assignSmart = async (order: UnassignedOrder) => {
     const driver = bestDriver(order, cityDrivers);
-    if (!driver || !assignOrderToDriver(order.id, driver.id)) {
+    if (!driver) {
       setNotice('No available driver could be assigned to this shipment.');
       return;
     }
-    setSelectedDriverId(driver.id);
-    setNotice(`${order.customerName} assigned to ${driver.name}.`);
+    try {
+      if (!await assignOrderToDriver(order.id, driver.id)) {
+        setNotice('No available driver could be assigned to this shipment.');
+        return;
+      }
+      setSelectedDriverId(driver.id);
+      setNotice(`${order.customerName} assigned to ${driver.name}.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Shipment assignment failed.');
+    }
   };
 
-  const assignSelectedDriver = (order: UnassignedOrder) => {
+  const assignSelectedDriver = async (order: UnassignedOrder) => {
     const eligible = getEligibleDriversForLocation(cityDrivers, order.coordinates, selectedCity)
       .filter((driver) => driver.city === order.city && driver.status !== 'OFFLINE');
     const selected = eligible.find((driver) => driver.id === selectedAssignments[order.id]);
     const driverId = selected?.id ?? bestDriver(order, cityDrivers)?.id;
-    if (!driverId || !assignOrderToDriver(order.id, driverId)) {
+    if (!driverId) {
       setNotice('Choose an available driver before assigning this shipment.');
       return;
     }
     const driver = drivers.find((candidate) => candidate.id === driverId);
-    if (driver) setSelectedDriverId(driver.id);
-    setNotice(`${order.customerName} assigned to ${driver?.name ?? 'the selected driver'}.`);
+    try {
+      if (!await assignOrderToDriver(order.id, driverId)) {
+        setNotice('Choose an available driver before assigning this shipment.');
+        return;
+      }
+      if (driver) setSelectedDriverId(driver.id);
+      setNotice(`${order.customerName} assigned to ${driver?.name ?? 'the selected driver'}.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Shipment assignment failed.');
+    }
   };
 
   const handleMapPin = (coordinates: Coordinates) => {
@@ -149,8 +170,10 @@ export function ManagerDashboard() {
     setIsShipmentModalOpen(true);
   };
 
-  const submitShipment = (event: FormEvent<HTMLFormElement>) => {
+  const submitShipment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setIsSubmittingShipment(true);
+    setShipmentError('');
     const input: CreateShipmentInput = {
       customerName: form.customerName.trim(),
       customerPhone: form.customerPhone.trim(),
@@ -162,15 +185,21 @@ export function ManagerDashboard() {
       packageWeightKg: Number(form.packageWeightKg),
       priority: form.priority,
     };
-    const shipment = createShipment(input, shipmentDriver?.id);
-    setIsShipmentModalOpen(false);
-    setForm(initialForm(selectedCity));
-    setShipmentDriverId('');
-    setNotice(
-      shipment.driverId
-        ? `Shipment #${shipment.id} assigned to ${shipmentDriver?.name}.`
-        : `Shipment #${shipment.id} added to the unassigned queue.`,
-    );
+    try {
+      const shipment = await createShipment(input, shipmentDriver?.id);
+      setIsShipmentModalOpen(false);
+      setForm(initialForm(selectedCity));
+      setShipmentDriverId('');
+      setNotice(
+        shipment.driverId
+          ? `Shipment #${shipment.id} assigned to ${shipmentDriver?.name ?? 'a driver'}.`
+          : `Shipment #${shipment.id} added to the unassigned queue.`,
+      );
+    } catch (error) {
+      setShipmentError(error instanceof Error ? error.message : 'Shipment could not be created.');
+    } finally {
+      setIsSubmittingShipment(false);
+    }
   };
 
   return (
@@ -208,12 +237,16 @@ export function ManagerDashboard() {
         </div>
       </header>
 
-      <div className="sr-only" aria-live="polite">{notice}</div>
+      {(backendError || notice) && (
+        <p className={`manager-feedback${backendError ? ' manager-feedback--error' : ''}`} role={backendError ? 'alert' : 'status'}>
+          {backendError || notice}
+        </p>
+      )}
 
       <section className="metrics-grid" aria-label="Dispatch key metrics">
         <TiltMetricCard
           label="Drivers on route"
-          value={`${String(activeDrivers).padStart(2, '0')} / ${String(cityDrivers.length).padStart(2, '0')}`}
+          value={`${String(displayedActiveDrivers).padStart(2, '0')} / ${String(cityDrivers.length).padStart(2, '0')}`}
           detail="fleet availability"
           icon={UsersRound}
           tone="emerald"
@@ -240,8 +273,8 @@ export function ManagerDashboard() {
         />
         <TiltMetricCard
           label="Fleet fuel efficiency"
-          value="8.5 km/L"
-          detail="0.3 above fleet goal"
+          value={`${(analyticsSummary?.fleet.avgFuelEfficiencyKmpl ?? 8.5).toFixed(1)} km/L`}
+          detail={analyticsSummary ? 'live city fleet average' : '0.3 above fleet goal'}
           icon={Fuel}
           tone="sand"
           trend={[54, 48, 62, 57, 72, 69, 87]}
@@ -456,16 +489,16 @@ export function ManagerDashboard() {
             <div className="panel-heading__copy">
               <div className="panel-kicker">FLEET EFFICIENCY</div>
               <h2>Fuel, used thoughtfully.</h2>
-              <p>Average kilometres per litre · this week</p>
+              <p>{analyticsSummary ? 'Daily optimized vs unoptimized fuel · litres' : 'Average kilometres per litre · this week'}</p>
             </div>
             <span className="chart-period"><Fuel size={13} /> km/L</span>
           </div>
           <Suspense fallback={<div className="fuel-chart fuel-chart--loading" role="status">Loading fuel report…</div>}>
-            <FuelEfficiencyChart />
+            <FuelEfficiencyChart dailyFuelSeries={analyticsSummary?.dailyFuelSeries} />
           </Suspense>
           <div className="fuel-legend">
-            <span><i className="fuel-legend__actual" /> This week</span>
-            <span><i className="fuel-legend__goal" /> Fleet goal</span>
+            <span><i className="fuel-legend__actual" /> {analyticsSummary ? 'Optimized fuel' : 'This week'}</span>
+            <span><i className="fuel-legend__goal" /> {analyticsSummary ? 'Unoptimized fuel' : 'Fleet goal'}</span>
           </div>
         </motion.section>
       </section>
@@ -506,7 +539,7 @@ export function ManagerDashboard() {
                   <X size={18} />
                 </button>
               </div>
-              <form className="shipment-form" onSubmit={submitShipment}>
+              <form className="shipment-form" onSubmit={(event) => void submitShipment(event)}>
                 <div className="shipment-form__row">
                   <label className="field-label">Customer name
                     <input value={form.customerName} required onChange={(event) => setForm((current) => ({ ...current, customerName: event.target.value }))} placeholder="Customer or merchant" />
@@ -553,8 +586,9 @@ export function ManagerDashboard() {
                     Pick on map
                   </button>
                 </div>
-                <button className="auth-submit shipment-form__submit" type="submit">
-                  Add to dispatch queue <ArrowUpRight size={16} />
+                {shipmentError && <p className="manager-feedback manager-feedback--error" role="alert">{shipmentError}</p>}
+                <button className="auth-submit shipment-form__submit" type="submit" disabled={isSubmittingShipment}>
+                  {isSubmittingShipment ? 'Adding shipment…' : 'Add to dispatch queue'} <ArrowUpRight size={16} />
                 </button>
               </form>
             </motion.section>
