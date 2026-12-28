@@ -72,6 +72,22 @@ Except for registration and login, endpoints require `Authorization: Bearer <acc
 | `shipments` | `GET /api/shipments?city=Pune`, `POST /api/shipments`, `PATCH /api/shipments/:id/assign`, `PATCH /api/shipments/:id/deliver` |
 | `analytics` | `GET /api/analytics/summary?city=Pune` |
 
+## Testing & Quality Assurance
+
+The backend repository includes a comprehensive testing suite utilizing Vitest and MongoDB Memory Server to ensure robust business logic and integration reliability.
+
+### Unit Testing (`npm test`)
+Isolated service-level testing validating core domain logic:
+*   **AuthService:** Validates robust password hashing mechanisms, JWT signing/verification, and security handling for invalid credentials.
+*   **ShipmentsService:** Verifies geospatial boundary enforcement via `$geoIntersects` filters, deterministic stop sequence incrementing, and secure 4-digit Proof of Delivery (PoD) OTP verification.
+*   **AnalyticsService:** Ensures accurate MongoDB aggregation pipeline execution for fleet metrics.
+
+### End-to-End Integration Testing (`npm run test:e2e`)
+Full-system HTTP lifecycle verification using `supertest` against a dedicated `mongodb-memory-server` instance.
+*   **Geospatial Integrity:** Validates live `2dsphere` index behavior and `$geoIntersects` assignment dispatch enforcement for driver territory polygons.
+*   **Role-Based Access Control (RBAC):** Ensures proper security guards and `403 Forbidden` responses for unauthorized access attempts.
+*   **Workflow Completion:** Tests the end-to-end shipment lifecycle from booking through assignment, delivery, and final analytics aggregation.
+
 ## Repository structure
 
 ```text
