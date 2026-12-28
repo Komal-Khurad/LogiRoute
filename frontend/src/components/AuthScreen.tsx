@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { UserRole } from '../context/FleetContext';
-import { IsometricRouteGraphic, LogiRouteLogo } from './BrandVisuals';
+import { AuthDeliveryScene } from './AuthDeliveryScene';
+import { LogiRouteLogo } from './BrandVisuals';
 
 interface AuthScreenProps {
   backendError: string | null;
@@ -98,8 +99,8 @@ export function AuthScreen({ backendError, onLogin, onSignup, onDemo }: AuthScre
   };
 
   return (
-    <main className="auth-page">
-      <section className="auth-story">
+    <main className="auth-page min-h-dvh p-5 lg:h-dvh lg:overflow-hidden lg:p-8">
+      <section className="auth-story flex flex-col justify-between h-full">
         <div className="auth-story__brand">
           <LogiRouteLogo />
           <span className="auth-story__tag"><ShieldCheck size={14} /> DISPATCH, WITH CLARITY</span>
@@ -119,18 +120,17 @@ export function AuthScreen({ backendError, onLogin, onSignup, onDemo }: AuthScre
             </p>
           </motion.div>
           <motion.div
-            className="auth-art"
             initial={{ opacity: 0, scale: 0.94, y: 14 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.7, delay: 0.1 }}
           >
-            <IsometricRouteGraphic />
+            <AuthDeliveryScene />
           </motion.div>
-          <div className="auth-story__footer">
+          <div className="auth-story__footer mt-auto pt-4">
             <div className="auth-story__avatars" aria-hidden="true">
-              <span>RK</span><span>AD</span><span>KP</span>
+              <span>RK</span><span>SD</span><span>VS</span>
             </div>
-            <span>Designed for dispatch teams that keep Pune moving.</span>
+            <span>Designed for modern dispatch teams across every city.</span>
           </div>
         </div>
         <span className="auth-story__decoration auth-story__decoration--one" />
@@ -271,16 +271,19 @@ export function AuthScreen({ backendError, onLogin, onSignup, onDemo }: AuthScre
           </div>
           <div className="instant-demo__buttons">
             {DEMO_BUTTONS.map(({ role: demoRole, label }) => (
-              <button
+              <motion.button
                 className="instant-demo__button"
                 key={demoRole}
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => void handleDemo(demoRole)}
+                whileHover={{ y: -2, scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                transition={{ type: 'spring', stiffness: 300, damping: 22 }}
               >
                 {label}
                 <ArrowRight size={14} />
-              </button>
+              </motion.button>
             ))}
           </div>
         </div>
