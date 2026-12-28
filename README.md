@@ -1,92 +1,394 @@
 # LogiRoute
 
-### A live dispatch control tower for the last mile
+### A live dispatch control tower for last-mile delivery operations
 
-LogiRoute connects dispatch teams, drivers, and customers through a role-based delivery operations workspace. The React frontend can use the NestJS/MongoDB API for live accounts, shipment operations, GPS updates, and analytics, with a local demo-data mode available when the API is unavailable.
+LogiRoute is a role-based logistics operations platform connecting dispatch managers, delivery drivers, and customers in one workspace. It brings together shipment management, driver availability, geospatial territory checks, live location updates, proof of delivery, and operational analytics.
 
-![NestJS](https://img.shields.io/badge/NestJS-064E3B?logo=nestjs&logoColor=white)
-![MongoDB](https://img.shields.io/badge/MongoDB-10B981?logo=mongodb&logoColor=white)
-![React](https://img.shields.io/badge/React-F59E0B?logo=react&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-F97316?logo=typescript&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-10B981?logo=vite&logoColor=white)
-![Leaflet](https://img.shields.io/badge/Leaflet-F59E0B?logo=leaflet&logoColor=white)
+The project demonstrates an end-to-end full-stack implementation using a React and TypeScript frontend, NestJS REST API, MongoDB persistence and geospatial queries, JWT-based authentication, and Socket.IO events for live operational updates. A local demo-data mode also makes the frontend explorable when the API is unavailable.
 
-## Features
+> **Project focus:** make last-mile delivery operations easier to coordinate, monitor, and understand.
 
-### Role-based workspaces and demo access
+![NestJS](https://img.shields.io/badge/NestJS-Framework-E0234E?logo=nestjs&logoColor=white)
+![React](https://img.shields.io/badge/React-Frontend-61DAFB?logo=react&logoColor=20232A)
+![TypeScript](https://img.shields.io/badge/TypeScript-Language-3178C6?logo=typescript&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-Database-47A248?logo=mongodb&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-Build%20tool-646CFF?logo=vite&logoColor=white)
+![Leaflet](https://img.shields.io/badge/Leaflet-Maps-199900?logo=leaflet&logoColor=white)
+![Socket.IO](https://img.shields.io/badge/Socket.IO-Realtime-010101?logo=socket.io&logoColor=white)
 
-- **Dispatch Managers — Control Tower:** Monitor the fleet and shipments, switch city hubs, inspect driver territories, assign eligible drivers, and review fuel and SLA analytics.
-- **Delivery Drivers — Mobile Field Cockpit:** Review assigned stops, update location and shift status, and submit proof of delivery. The local demo supports a four-digit OTP (`1234`) or signature confirmation; the live API requires the shipment's six-digit customer OTP.
-- **Customers and Merchants — Live Rider Radar:** Book shipments and follow delivery progress and rider locations.
-- **One-click demo switcher:** Open the manager, driver, or customer workspace from the sign-in screen. Seeded credentials are also available for direct authentication.
-- Backend authorization uses JWT authentication and role guards. Self-service registration is restricted to customer accounts.
+---
 
-### Multi-city dispatch and geofencing
+## Contents
 
-- Switch between **Pune, Mumbai, Bengaluru, and Hyderabad** in the dispatch workspace.
-- View driver territories and shipment locations on Leaflet maps.
-- Drivers store GeoJSON territory polygons indexed with `2dsphere`. Eligible-driver lookups and shipment assignment use MongoDB `$geoIntersects`, together with city and availability checks, to restrict assignments to drivers whose territory covers the shipment drop-off.
+- [Why LogiRoute](#why-logiroute)
+- [Product capabilities](#product-capabilities)
+- [Workflow overview](#workflow-overview)
+- [Architecture](#architecture)
+- [Engineering highlights](#engineering-highlights)
+- [Technology stack](#technology-stack)
+- [Demo access](#demo-access)
+- [API overview](#api-overview)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Testing and quality](#testing-and-quality)
+- [Repository structure](#repository-structure)
+- [Operational notes and limitations](#operational-notes-and-limitations)
+- [Potential next steps](#potential-next-steps)
 
-### Live operations and analytics
+## Why LogiRoute
 
-- Driver location changes are submitted through the authenticated driver-location API. The backend publishes `driverLocationUpdated` and `shipmentStatusUpdated` events over Socket.IO, which connected frontend clients consume for live updates.
-- Optional Node.js clustering is available with `ENABLE_CLUSTERING=true`. The Socket.IO gateway currently emits events from each process; multi-worker deployments that need shared event fan-out should configure a shared Socket.IO adapter.
-- MongoDB aggregation pipelines calculate fleet fuel-efficiency, shipment fulfillment, on-time SLA, and daily fuel comparison metrics for manager charts.
-- The frontend includes map-based operations, fuel/SLA charts, and local GPS simulation for demo use.
+Last-mile delivery involves several people and moving parts. Dispatch teams need to allocate work, drivers need clear stop and delivery information, and customers need visibility into their shipments. When these activities are disconnected, coordinating deliveries and understanding field operations becomes harder.
+
+LogiRoute models this workflow in one application:
+
+- **Dispatch managers** get a fleet and shipment overview with tools for monitoring and assignment.
+- **Drivers** get a field-focused workspace for assigned stops, shift status, location updates, and delivery confirmation.
+- **Customers and merchants** can book shipments and follow delivery progress and rider locations.
+
+The application is organized around role-specific workflows rather than exposing the same generic dashboard to every user.
+
+## Product capabilities
+
+### Role-based workspaces
+
+| Role | Workspace | Capabilities |
+|---|---|---|
+| Dispatch Manager | Control Tower | Monitor fleet and shipments, switch city hubs, inspect driver territories, assign eligible drivers, and review operational analytics. |
+| Delivery Driver | Mobile Field Cockpit | Review assigned stops, update location and shift status, and submit proof of delivery. |
+| Customer / Merchant | Live Rider Radar | Book shipments and follow delivery progress and rider locations. |
+
+Authentication uses JWTs and backend role guards. Self-service registration is restricted to customer accounts. The sign-in experience also provides one-click demo entry points for the manager, driver, and customer workspaces.
+
+### Multi-city dispatch and geospatial territories
+
+The dispatch workspace supports four city hubs: **Pune, Mumbai, Bengaluru, and Hyderabad**.
+
+Driver territories are stored as GeoJSON polygons and indexed with MongoDB `2dsphere` indexes. Eligible-driver lookups and shipment assignment use `$geoIntersects` together with city and driver-availability checks. This helps ensure assignment decisions respect configured service territories.
+
+The frontend uses Leaflet to display driver territories and shipment locations on maps.
+
+### Live location and shipment updates
+
+Driver location changes are submitted through an authenticated API endpoint. The backend publishes operational events through Socket.IO:
+
+- `driverLocationUpdated`
+- `shipmentStatusUpdated`
+
+Connected frontend clients consume these events so location and shipment changes can appear without relying exclusively on manual page refreshes. The frontend also includes local GPS simulation for demo use.
+
+### Shipment lifecycle and proof of delivery
+
+The application supports the core shipment workflow:
+
+1. A customer or merchant books a shipment.
+2. Dispatch operations review shipments and eligible drivers.
+3. An eligible driver is assigned to the shipment.
+4. The driver works through assigned stops and updates delivery progress.
+5. Delivery is confirmed with proof of delivery.
+
+**Demo and live OTP behaviour:** local demo mode supports a four-digit OTP (`1234`) or signature confirmation. The live API requires the shipment's six-digit customer OTP. These are separate flows; use the behaviour appropriate to the mode being demonstrated.
+
+### Operational analytics
+
+The manager workspace includes analytics for:
+
+- Fleet fuel efficiency
+- Shipment fulfilment
+- On-time SLA performance
+- Daily fuel comparisons
+
+These metrics are calculated using MongoDB aggregation pipelines and presented through frontend charts.
+
+### Demo-friendly frontend
+
+The frontend can use local demo data when the API is unavailable. This makes the interface explorable without first starting the backend. Live authentication, persistence, geospatial assignment, and backend-driven analytics require the API and MongoDB to be configured and running.
+
+## Workflow overview
+
+```mermaid
+flowchart TD
+    A["Customer / Merchant books shipment"] --> B["Shipment is available to dispatch"]
+    B --> C["Dispatch checks city, availability and driver territory"]
+    C --> D["Eligible driver is assigned"]
+    D --> E["Driver receives assigned stop"]
+    E --> F["Driver sends location and status updates"]
+    F --> G["Backend publishes Socket.IO events"]
+    G --> H["Connected workspaces receive live updates"]
+    E --> I["Driver submits proof of delivery"]
+    I --> J["Shipment status is updated"]
+    J --> K["Manager analytics reflect operational data"]
+```
 
 ## Architecture
 
+LogiRoute uses a frontend/backend architecture. The browser communicates with the NestJS API over HTTP for application operations. The API persists data in MongoDB and publishes live operational events through Socket.IO.
+
 ```mermaid
 flowchart LR
-    Browser["React + TypeScript frontend<br/>Vite · Leaflet · Recharts"]
-    API["NestJS REST API<br/>JWT · role guards · validation"]
-    DB[("MongoDB<br/>users · drivers · shipments")]
-    Socket["Socket.IO gateway<br/>location and shipment events"]
+    subgraph Client["Frontend — React + TypeScript"]
+        UI["Role-based workspaces"]
+        Maps["Leaflet maps"]
+        Charts["Operational charts"]
+        State["Application state and API client"]
+        UI --> Maps
+        UI --> Charts
+        UI --> State
+    end
 
-    Browser -->|"REST: auth, GPS, shipments, analytics"| API
-    API --> DB
-    API -->|"publish live events"| Socket
-    Socket -->|"driverLocationUpdated<br/>shipmentStatusUpdated"| Browser
+    subgraph Server["Backend — NestJS"]
+        API["REST API"]
+        Auth["JWT authentication and role guards"]
+        Drivers["Driver and territory services"]
+        Shipments["Shipment services"]
+        Analytics["Analytics services"]
+        Gateway["Socket.IO gateway"]
+        API --> Auth
+        API --> Drivers
+        API --> Shipments
+        API --> Analytics
+        Drivers --> Gateway
+        Shipments --> Gateway
+    end
+
+    DB[("MongoDB")]
+    Client <-->|"HTTP / JSON"| API
+    Drivers <--> DB
+    Shipments <--> DB
+    Analytics --> DB
+    Gateway -->|"Live events"| Client
 ```
+
+### Communication model
+
+| Concern | Mechanism | Purpose |
+|---|---|---|
+| Authentication | REST + JWT | Sign in, register, and authorize protected operations. |
+| Shipment operations | REST API | Book, retrieve, assign, and deliver shipments. |
+| Driver operations | REST API | Retrieve drivers, check eligibility, and submit location updates. |
+| Live updates | Socket.IO | Publish driver-location and shipment-status events. |
+| Persistence and queries | MongoDB / Mongoose | Store application data and run geospatial and aggregation queries. |
 
 The backend API uses the `/api` prefix and listens on port `5000` by default. The frontend defaults to `http://localhost:5000/api` for REST and `http://localhost:5000` for Socket.IO.
 
-## Demo accounts
+## Engineering highlights
 
-Run the backend seed command to create these accounts and sample fleet/shipment data. All seeded accounts use password **`Password123!`**.
+This project goes beyond basic CRUD screens. The following implementation details are useful starting points when reviewing the codebase.
+
+### Geospatial eligibility checks
+
+- Driver service areas are represented as GeoJSON territory polygons.
+- Territory geometry is indexed using MongoDB `2dsphere`.
+- Eligible-driver lookups and shipment assignment use `$geoIntersects`.
+- City and driver-availability checks are applied alongside the geospatial condition.
+
+Territory validation is performed by the backend, where assignment rules can be enforced consistently rather than relying only on frontend filtering.
+
+### Authentication and authorization
+
+- JWT-based authentication protects API operations.
+- Backend role guards enforce role-specific access.
+- Public self-service registration is limited to customer accounts.
+- Protected endpoints expect a bearer access token.
+
+### Event-driven live updates
+
+- Authenticated driver location updates are handled by the backend.
+- Socket.IO publishes `driverLocationUpdated` and `shipmentStatusUpdated`.
+- Frontend clients consume these events to update operational views.
+
+### Data-driven analytics
+
+MongoDB aggregation pipelines calculate fleet and shipment metrics, grounding the analytics in application data rather than hard-coded dashboard values.
+
+### Automated verification
+
+The backend test suite includes unit and end-to-end tests using Vitest and MongoDB Memory Server. End-to-end HTTP tests use Supertest. See [Testing and quality](#testing-and-quality) for the documented scenarios.
+
+## Technology stack
+
+| Layer | Technologies | Responsibility |
+|---|---|---|
+| Frontend | React, TypeScript, Vite | Role-based user experience and application interface. |
+| Maps | Leaflet | Map-based display of drivers, territories, and shipments. |
+| Charts | Recharts | Fleet and delivery analytics visualizations. |
+| Backend | NestJS, Node.js | REST API, business logic, validation, and application modules. |
+| Database | MongoDB, Mongoose | Persistent records, geospatial indexes, and aggregation pipelines. |
+| Authentication | JWT | Authentication and protected API access. |
+| Real-time communication | Socket.IO | Driver-location and shipment-status events. |
+| Testing | Vitest, MongoDB Memory Server, Supertest | Unit and HTTP end-to-end verification. |
+
+## Demo access
+
+Explore the role-based workspaces using the sign-in screen's one-click demo access options. Alternatively, seed the backend database and sign in with one of the accounts below.
+
+All seeded accounts use the demo password **`Password123!`**.
 
 | Workspace | Email | Password |
-| --- | --- | --- |
+|---|---|---|
 | Dispatch Manager | `manager@logiroute.io` | `Password123!` |
 | Delivery Driver | `driver@logiroute.io` | `Password123!` |
 | Customer / Merchant | `customer@logiroute.io` | `Password123!` |
 
+These sample credentials are intended for local demonstration only. Do not use them for a publicly accessible or production deployment.
+
 ## API overview
 
-Except for registration and login, endpoints require `Authorization: Bearer <accessToken>`.
+The backend API is prefixed with `/api`. Except for registration and login, endpoints require:
 
-| Area | Endpoints |
-| --- | --- |
-| `auth` | `POST /api/auth/register`, `POST /api/auth/login` |
-| `drivers` | `GET /api/drivers?city=Pune`, `GET /api/drivers/eligible?city=Pune&lng=73.7688&lat=18.5987`, `PATCH /api/drivers/:id/location` |
-| `shipments` | `GET /api/shipments?city=Pune`, `POST /api/shipments`, `PATCH /api/shipments/:id/assign`, `PATCH /api/shipments/:id/deliver` |
-| `analytics` | `GET /api/analytics/summary?city=Pune` |
+```http
+Authorization: Bearer <accessToken>
+```
 
-## Testing & Quality Assurance
+| Area | Method | Endpoint | Purpose |
+|---|---|---|---|
+| Authentication | `POST` | `/api/auth/register` | Register a customer account. |
+| Authentication | `POST` | `/api/auth/login` | Authenticate and obtain access credentials. |
+| Drivers | `GET` | `/api/drivers?city=Pune` | Retrieve drivers for a city. |
+| Drivers | `GET` | `/api/drivers/eligible?city=Pune&lng=73.7688&lat=18.5987` | Find eligible drivers for a location. |
+| Drivers | `PATCH` | `/api/drivers/:id/location` | Submit a driver's location update. |
+| Shipments | `GET` | `/api/shipments?city=Pune` | Retrieve shipments for a city. |
+| Shipments | `POST` | `/api/shipments` | Create a shipment. |
+| Shipments | `PATCH` | `/api/shipments/:id/assign` | Assign a driver to a shipment. |
+| Shipments | `PATCH` | `/api/shipments/:id/deliver` | Complete delivery with proof. |
+| Analytics | `GET` | `/api/analytics/summary?city=Pune` | Retrieve city-level analytics summary. |
 
-The backend repository includes a comprehensive testing suite utilizing Vitest and MongoDB Memory Server to ensure robust business logic and integration reliability.
+This is a concise overview of the documented API surface. For request bodies, response schemas, validation rules, and implementation details, refer to the corresponding modules under `backend/src/`.
 
-### Unit Testing (`npm test`)
-Isolated service-level testing validating core domain logic:
-*   **AuthService:** Validates robust password hashing mechanisms, JWT signing/verification, and security handling for invalid credentials.
-*   **ShipmentsService:** Verifies geospatial boundary enforcement via `$geoIntersects` filters, deterministic stop sequence incrementing, and secure 4-digit Proof of Delivery (PoD) OTP verification.
-*   **AnalyticsService:** Ensures accurate MongoDB aggregation pipeline execution for fleet metrics.
+## Getting started
 
-### End-to-End Integration Testing (`npm run test:e2e`)
-Full-system HTTP lifecycle verification using `supertest` against a dedicated `mongodb-memory-server` instance.
-*   **Geospatial Integrity:** Validates live `2dsphere` index behavior and `$geoIntersects` assignment dispatch enforcement for driver territory polygons.
-*   **Role-Based Access Control (RBAC):** Ensures proper security guards and `403 Forbidden` responses for unauthorized access attempts.
-*   **Workflow Completion:** Tests the end-to-end shipment lifecycle from booking through assignment, delivery, and final analytics aggregation.
+### Prerequisites
+
+- Node.js and npm
+- MongoDB running locally or a reachable MongoDB deployment
+- Git
+
+Each application has its own `package.json` and lockfile. There is no root npm workspace, so install dependencies separately in `backend/` and `frontend/`.
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/Komal-Khurad/LogiRoute.git
+cd LogiRoute
+```
+
+### 2. Configure and start the backend
+
+From `backend/`, copy the example environment file and configure it:
+
+```bash
+cd backend
+cp .env.example .env
+```
+
+At minimum, configure `MONGO_URI` and replace the example `JWT_SECRET` with a private development secret. The API defaults to port `5000`.
+
+Install dependencies, seed sample data, and start the development server:
+
+```bash
+npm install
+npm run seed
+npm run start:dev
+```
+
+The seed command builds the backend and upserts sample users, drivers, territories, and shipments into the configured MongoDB database.
+
+### 3. Configure and start the frontend
+
+Open a second terminal at the repository root:
+
+```bash
+cd frontend
+cp .env.example .env
+```
+
+The frontend defaults to the local backend URLs below. Set these explicitly if your API runs elsewhere:
+
+```dotenv
+VITE_API_URL=http://localhost:5000/api
+VITE_SOCKET_URL=http://localhost:5000
+```
+
+Install dependencies and start Vite:
+
+```bash
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite (normally `http://localhost:5173`).
+
+### 4. Choose how to explore the application
+
+- **Frontend demo mode:** explore the local demo experience when the backend is not reachable.
+- **Full-stack mode:** run MongoDB and the backend, seed the database, then run the frontend. Use the seeded credentials to explore backend-connected workflows.
+
+The demo-data mode is useful for exploring the interface, but it is not a live backend session. Live authentication, persistence, geospatial assignment, and backend-driven analytics require the backend and MongoDB.
+
+## Configuration
+
+### Backend
+
+Copy `backend/.env.example` to `backend/.env` and review the available variables there.
+
+| Variable | Purpose | Documented behaviour |
+|---|---|---|
+| `MONGO_URI` | MongoDB connection string | Points to the database used by the backend. |
+| `JWT_SECRET` | JWT signing secret | Replace the example value with a private secret. |
+| `PORT` | API port | Defaults to `5000`. |
+| `ENABLE_CLUSTERING` | Optional Node.js worker clustering | Set to `true` to enable the optional worker cluster. |
+
+Use the checked-in `.env.example` as the source of truth for the complete configuration supported by the current code.
+
+### Frontend
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `VITE_API_URL` | `http://localhost:5000/api` | Base URL for REST API requests. |
+| `VITE_SOCKET_URL` | `http://localhost:5000` | Socket.IO server URL. |
+
+Only expose values intended for browser use through `VITE_` variables. Never put database credentials, private keys, or server-side secrets in frontend environment variables.
+
+## Testing and quality
+
+The backend repository includes unit and end-to-end tests using Vitest and MongoDB Memory Server. End-to-end HTTP tests use Supertest.
+
+Run the backend tests from `backend/`:
+
+```bash
+npm test
+npm run test:e2e
+```
+
+### Unit tests
+
+The documented unit-test coverage includes:
+
+- **AuthService:** password hashing, JWT signing and verification, and invalid-credential handling.
+- **ShipmentsService:** geospatial boundary enforcement with `$geoIntersects`, deterministic stop-sequence incrementing, and proof-of-delivery OTP verification.
+- **AnalyticsService:** MongoDB aggregation pipeline behaviour for fleet metrics.
+
+### End-to-end tests
+
+The documented HTTP integration scenarios include:
+
+- **Geospatial integrity:** `2dsphere` index behaviour and `$geoIntersects`-based driver-territory assignment enforcement.
+- **Role-based access control:** authorization guards and `403 Forbidden` responses for unauthorized access.
+- **Shipment lifecycle:** booking, assignment, delivery, and final analytics aggregation.
+
+### Useful commands
+
+| Application | Command | Purpose |
+|---|---|---|
+| Backend | `npm run start:dev` | Start NestJS in watch mode. |
+| Backend | `npm run seed` | Build and seed demo data. |
+| Backend | `npm run build` | Compile the backend. |
+| Backend | `npm test` | Run unit tests. |
+| Backend | `npm run test:e2e` | Run end-to-end tests. |
+| Backend | `npm run lint` | Lint backend source and tests. |
+| Frontend | `npm run dev` | Start the Vite development server. |
+| Frontend | `npm run build` | Type-check and create a production build. |
+| Frontend | `npm run lint` | Lint frontend source. |
+| Frontend | `npm run preview` | Preview a production build. |
 
 ## Repository structure
 
@@ -110,14 +412,14 @@ LogiRoute/
 │   └── package.json
 └── frontend/
     ├── src/
-    │   ├── components/     # Auth, map, charts, navigation and visual assets
-    │   ├── context/        # Fleet state, authentication and role workspaces
-    │   ├── data/           # Local demo fleet and shipments
-    │   ├── hooks/          # Socket.IO subscriptions
-    │   ├── pages/          # Manager, driver and customer workspaces
-    │   ├── services/       # REST API client
-    │   ├── types/          # Frontend and API models
-    │   ├── utils/          # GeoJSON mapping and geofence helpers
+    │   ├── components/      # Auth, map, charts, navigation and visual assets
+    │   ├── context/         # Fleet state, authentication and role workspaces
+    │   ├── data/            # Local demo fleet and shipments
+    │   ├── hooks/           # Socket.IO subscriptions
+    │   ├── pages/           # Manager, driver and customer workspaces
+    │   ├── services/        # REST API client
+    │   ├── types/           # Frontend and API models
+    │   ├── utils/           # GeoJSON mapping and geofence helpers
     │   ├── App.css
     │   ├── App.tsx
     │   └── index.css
@@ -125,55 +427,30 @@ LogiRoute/
     └── package.json
 ```
 
-Each application has its own `package.json` and lockfile; there is no root npm workspace.
+## Operational notes and limitations
 
-## Local setup
+- **Local demo versus live API:** local demo data makes the frontend explorable without the backend. Backend persistence, authentication, geospatial assignment, and server-driven analytics require the API and MongoDB.
+- **OTP differences:** local demo delivery supports the four-digit OTP `1234` or signature confirmation; the live API requires the shipment's six-digit customer OTP.
+- **Socket.IO in clustered deployments:** optional Node.js clustering can be enabled with `ENABLE_CLUSTERING=true`. The current gateway emits events from each process. A multi-worker deployment that needs shared event fan-out should configure a shared Socket.IO adapter.
+- **Demo credentials:** seeded accounts are for local demonstration and should not be used in a public or production environment.
+- **Environment files:** keep real secrets in local environment files or a secure deployment secret manager. Do not commit populated `.env` files.
 
-Prerequisites: Node.js, npm, and a running MongoDB instance.
+## Potential next steps
 
-### 1. Configure and start the backend
+These are possible future enhancements, not claims about functionality already implemented:
 
-From `backend/`, copy `.env.example` to `.env`. Configure `MONGO_URI` and replace the example `JWT_SECRET` with a private development secret. `PORT` defaults to `5000`; set `ENABLE_CLUSTERING=true` only when you want the optional worker cluster.
+- Add a shared Socket.IO adapter for multi-worker event fan-out.
+- Expand API documentation with endpoint schemas and example payloads.
+- Add CI automation for frontend and backend lint, build, and test commands.
+- Add deployment-specific documentation and environment configuration.
+- Add dedicated product screenshots and a short end-to-end workflow recording.
 
-```bash
-cd backend
-npm install
-npm run seed
-npm run start:dev
-```
+---
 
-`npm run seed` builds the backend and upserts the sample users, drivers, territories, and shipments into the configured MongoDB database.
+## About this project
 
-### 2. Configure and start the frontend
+LogiRoute is a full-stack portfolio project demonstrating practical application engineering across frontend experience, backend domain logic, geospatial data handling, authentication, real-time communication, and automated testing.
 
-In another terminal, copy `frontend/.env.example` to `frontend/.env` if you need to override the local service URLs:
+**Repository:** [Komal-Khurad/LogiRoute](https://github.com/Komal-Khurad/LogiRoute)
 
-```dotenv
-VITE_API_URL=http://localhost:5000/api
-VITE_SOCKET_URL=http://localhost:5000
-```
-
-Then run:
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open the local URL printed by Vite (normally `http://localhost:5173`). The frontend can use local demo data if the backend is not reachable; live login, persistence, geospatial assignment, and analytics require the configured backend and MongoDB.
-
-## Useful commands
-
-| Application | Command | Purpose |
-| --- | --- | --- |
-| Backend | `npm run start:dev` | Start NestJS in watch mode |
-| Backend | `npm run seed` | Build and seed demo data |
-| Backend | `npm run build` | Compile the backend |
-| Backend | `npm test` | Run unit tests |
-| Backend | `npm run test:e2e` | Run end-to-end tests |
-| Backend | `npm run lint` | Lint backend source and tests |
-| Frontend | `npm run dev` | Start the Vite development server |
-| Frontend | `npm run build` | Type-check and create a production build |
-| Frontend | `npm run lint` | Lint frontend source |
-| Frontend | `npm run preview` | Preview a production build |
+If you are reviewing the project, a useful starting point is the role-based demo experience, followed by the backend `drivers`, `shipments`, `analytics`, and `telemetry` modules to see how the main workflows are implemented.
