@@ -2,7 +2,7 @@
 
 ### A live dispatch control tower for last-mile delivery operations
 
-[![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-logiroute--one.vercel.app-00C7B7?style=for-the-badge&logo=vercel&logoColor=white)](https://logiroute-one.vercel.app)
+[![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-logiroute--one.vercel.app-00C7B7?style=for-the-badge&logo=vercel&logoColor=white)](https://logi-route-one.vercel.app/)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-Komal--Khurad%2FLogiRoute-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Komal-Khurad/LogiRoute)
 
 > **Live Deployment Note:** The backend API is hosted on Render’s free tier and may take approximately 30 seconds to spin up on an initial cold request if it has been idle.
@@ -60,11 +60,11 @@ The application is organized around role-specific workflows rather than exposing
 
 ### Role-based workspaces
 
-| Role | Workspace | Capabilities |
-|---|---|---|
-| Dispatch Manager | Control Tower | Monitor fleet and shipments, switch city hubs, inspect driver territories, assign eligible drivers, and review operational analytics. |
-| Delivery Driver | Mobile Field Cockpit | Review assigned stops, update location and shift status, and submit proof of delivery. |
-| Customer / Merchant | Live Rider Radar | Book shipments and follow delivery progress and rider locations. |
+| Role                | Workspace            | Capabilities                                                                                                                          |
+| ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Dispatch Manager    | Control Tower        | Monitor fleet and shipments, switch city hubs, inspect driver territories, assign eligible drivers, and review operational analytics. |
+| Delivery Driver     | Mobile Field Cockpit | Review assigned stops, update location and shift status, and submit proof of delivery.                                                |
+| Customer / Merchant | Live Rider Radar     | Book shipments and follow delivery progress and rider locations.                                                                      |
 
 Authentication uses JWTs and backend role guards. Self-service registration is restricted to customer accounts. The sign-in experience also provides one-click demo entry points for the manager, driver, and customer workspaces.
 
@@ -169,12 +169,12 @@ flowchart LR
 
 ### Communication model
 
-| Concern | Mechanism | Purpose |
-|---|---|---|
-| Authentication | REST + JWT | Sign in, register, and authorize protected operations. |
-| Shipment operations | REST API | Book, retrieve, assign, and deliver shipments. |
-| Driver operations | REST API | Retrieve drivers, check eligibility, and submit location updates. |
-| Live updates | Socket.IO | Publish driver-location and shipment-status events. |
+| Concern                 | Mechanism          | Purpose                                                            |
+| ----------------------- | ------------------ | ------------------------------------------------------------------ |
+| Authentication          | REST + JWT         | Sign in, register, and authorize protected operations.             |
+| Shipment operations     | REST API           | Book, retrieve, assign, and deliver shipments.                     |
+| Driver operations       | REST API           | Retrieve drivers, check eligibility, and submit location updates.  |
+| Live updates            | Socket.IO          | Publish driver-location and shipment-status events.                |
 | Persistence and queries | MongoDB / Mongoose | Store application data and run geospatial and aggregation queries. |
 
 The backend API uses the `/api` prefix and listens on port `5000` by default. The frontend defaults to `http://localhost:5000/api` for REST and `http://localhost:5000` for Socket.IO.
@@ -215,16 +215,16 @@ The backend test suite includes unit and end-to-end tests using Vitest and Mongo
 
 ## Technology stack
 
-| Layer | Technologies | Responsibility |
-|---|---|---|
-| Frontend | React, TypeScript, Vite | Role-based user experience and application interface. |
-| Maps | Leaflet | Map-based display of drivers, territories, and shipments. |
-| Charts | Recharts | Fleet and delivery analytics visualizations. |
-| Backend | NestJS, Node.js | REST API, business logic, validation, and application modules. |
-| Database | MongoDB, Mongoose | Persistent records, geospatial indexes, and aggregation pipelines. |
-| Authentication | JWT | Authentication and protected API access. |
-| Real-time communication | Socket.IO | Driver-location and shipment-status events. |
-| Testing | Vitest, MongoDB Memory Server, Supertest | Unit and HTTP end-to-end verification. |
+| Layer                   | Technologies                             | Responsibility                                                     |
+| ----------------------- | ---------------------------------------- | ------------------------------------------------------------------ |
+| Frontend                | React, TypeScript, Vite                  | Role-based user experience and application interface.              |
+| Maps                    | Leaflet                                  | Map-based display of drivers, territories, and shipments.          |
+| Charts                  | Recharts                                 | Fleet and delivery analytics visualizations.                       |
+| Backend                 | NestJS, Node.js                          | REST API, business logic, validation, and application modules.     |
+| Database                | MongoDB, Mongoose                        | Persistent records, geospatial indexes, and aggregation pipelines. |
+| Authentication          | JWT                                      | Authentication and protected API access.                           |
+| Real-time communication | Socket.IO                                | Driver-location and shipment-status events.                        |
+| Testing                 | Vitest, MongoDB Memory Server, Supertest | Unit and HTTP end-to-end verification.                             |
 
 ## Demo access
 
@@ -232,10 +232,10 @@ Explore the role-based workspaces using the sign-in screen's one-click demo acce
 
 All seeded accounts use the demo password **`Password123!`**.
 
-| Workspace | Email | Password |
-|---|---|---|
-| Dispatch Manager | `manager@logiroute.io` | `Password123!` |
-| Delivery Driver | `driver@logiroute.io` | `Password123!` |
+| Workspace           | Email                   | Password       |
+| ------------------- | ----------------------- | -------------- |
+| Dispatch Manager    | `manager@logiroute.io`  | `Password123!` |
+| Delivery Driver     | `driver@logiroute.io`   | `Password123!` |
 | Customer / Merchant | `customer@logiroute.io` | `Password123!` |
 
 These sample credentials are intended for local demonstration only. Do not use them for a publicly accessible or production deployment.
@@ -248,18 +248,18 @@ The backend API is prefixed with `/api`. Except for registration and login, endp
 Authorization: Bearer <accessToken>
 ```
 
-| Area | Method | Endpoint | Purpose |
-|---|---|---|---|
-| Authentication | `POST` | `/api/auth/register` | Register a customer account. |
-| Authentication | `POST` | `/api/auth/login` | Authenticate and obtain access credentials. |
-| Drivers | `GET` | `/api/drivers?city=Pune` | Retrieve drivers for a city. |
-| Drivers | `GET` | `/api/drivers/eligible?city=Pune&lng=73.7688&lat=18.5987` | Find eligible drivers for a location. |
-| Drivers | `PATCH` | `/api/drivers/:id/location` | Submit a driver's location update. |
-| Shipments | `GET` | `/api/shipments?city=Pune` | Retrieve shipments for a city. |
-| Shipments | `POST` | `/api/shipments` | Create a shipment. |
-| Shipments | `PATCH` | `/api/shipments/:id/assign` | Assign a driver to a shipment. |
-| Shipments | `PATCH` | `/api/shipments/:id/deliver` | Complete delivery with proof. |
-| Analytics | `GET` | `/api/analytics/summary?city=Pune` | Retrieve city-level analytics summary. |
+| Area           | Method  | Endpoint                                                  | Purpose                                     |
+| -------------- | ------- | --------------------------------------------------------- | ------------------------------------------- |
+| Authentication | `POST`  | `/api/auth/register`                                      | Register a customer account.                |
+| Authentication | `POST`  | `/api/auth/login`                                         | Authenticate and obtain access credentials. |
+| Drivers        | `GET`   | `/api/drivers?city=Pune`                                  | Retrieve drivers for a city.                |
+| Drivers        | `GET`   | `/api/drivers/eligible?city=Pune&lng=73.7688&lat=18.5987` | Find eligible drivers for a location.       |
+| Drivers        | `PATCH` | `/api/drivers/:id/location`                               | Submit a driver's location update.          |
+| Shipments      | `GET`   | `/api/shipments?city=Pune`                                | Retrieve shipments for a city.              |
+| Shipments      | `POST`  | `/api/shipments`                                          | Create a shipment.                          |
+| Shipments      | `PATCH` | `/api/shipments/:id/assign`                               | Assign a driver to a shipment.              |
+| Shipments      | `PATCH` | `/api/shipments/:id/deliver`                              | Complete delivery with proof.               |
+| Analytics      | `GET`   | `/api/analytics/summary?city=Pune`                        | Retrieve city-level analytics summary.      |
 
 This is a concise overview of the documented API surface. For request bodies, response schemas, validation rules, and implementation details, refer to the corresponding modules under `backend/src/`.
 
@@ -339,21 +339,21 @@ The demo-data mode is useful for exploring the interface, but it is not a live b
 
 Copy `backend/.env.example` to `backend/.env` and review the available variables there.
 
-| Variable | Purpose | Documented behaviour |
-|---|---|---|
-| `MONGO_URI` | MongoDB connection string | Points to the database used by the backend. |
-| `JWT_SECRET` | JWT signing secret | Replace the example value with a private secret. |
-| `PORT` | API port | Defaults to `5000`. |
+| Variable            | Purpose                            | Documented behaviour                                 |
+| ------------------- | ---------------------------------- | ---------------------------------------------------- |
+| `MONGO_URI`         | MongoDB connection string          | Points to the database used by the backend.          |
+| `JWT_SECRET`        | JWT signing secret                 | Replace the example value with a private secret.     |
+| `PORT`              | API port                           | Defaults to `5000`.                                  |
 | `ENABLE_CLUSTERING` | Optional Node.js worker clustering | Set to `true` to enable the optional worker cluster. |
 
 Use the checked-in `.env.example` as the source of truth for the complete configuration supported by the current code.
 
 ### Frontend
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `VITE_API_URL` | `http://localhost:5000/api` | Base URL for REST API requests. |
-| `VITE_SOCKET_URL` | `http://localhost:5000` | Socket.IO server URL. |
+| Variable          | Default                     | Purpose                         |
+| ----------------- | --------------------------- | ------------------------------- |
+| `VITE_API_URL`    | `http://localhost:5000/api` | Base URL for REST API requests. |
+| `VITE_SOCKET_URL` | `http://localhost:5000`     | Socket.IO server URL.           |
 
 Only expose values intended for browser use through `VITE_` variables. Never put database credentials, private keys, or server-side secrets in frontend environment variables.
 
@@ -386,18 +386,18 @@ The documented HTTP integration scenarios include:
 
 ### Useful commands
 
-| Application | Command | Purpose |
-|---|---|---|
-| Backend | `npm run start:dev` | Start NestJS in watch mode. |
-| Backend | `npm run seed` | Build and seed demo data. |
-| Backend | `npm run build` | Compile the backend. |
-| Backend | `npm test` | Run unit tests. |
-| Backend | `npm run test:e2e` | Run end-to-end tests. |
-| Backend | `npm run lint` | Lint backend source and tests. |
-| Frontend | `npm run dev` | Start the Vite development server. |
-| Frontend | `npm run build` | Type-check and create a production build. |
-| Frontend | `npm run lint` | Lint frontend source. |
-| Frontend | `npm run preview` | Preview a production build. |
+| Application | Command             | Purpose                                   |
+| ----------- | ------------------- | ----------------------------------------- |
+| Backend     | `npm run start:dev` | Start NestJS in watch mode.               |
+| Backend     | `npm run seed`      | Build and seed demo data.                 |
+| Backend     | `npm run build`     | Compile the backend.                      |
+| Backend     | `npm test`          | Run unit tests.                           |
+| Backend     | `npm run test:e2e`  | Run end-to-end tests.                     |
+| Backend     | `npm run lint`      | Lint backend source and tests.            |
+| Frontend    | `npm run dev`       | Start the Vite development server.        |
+| Frontend    | `npm run build`     | Type-check and create a production build. |
+| Frontend    | `npm run lint`      | Lint frontend source.                     |
+| Frontend    | `npm run preview`   | Preview a production build.               |
 
 ## Deployment (Docker & Cloud)
 
@@ -416,6 +416,7 @@ docker compose up --build
 - **MongoDB:** `mongodb://localhost:27017/logiroute`
 
 To stop and remove containers and volumes:
+
 ```bash
 docker compose down -v
 ```
@@ -425,11 +426,13 @@ docker compose down -v
 ### 2. Cloud Production Deployment Guide
 
 #### Step A: Database (MongoDB Atlas)
+
 1. Create a free or dedicated cluster on [MongoDB Atlas](https://www.mongodb.com/cloud/atlas).
 2. Create a database user and whitelist your production server IPs (or `0.0.0.0/0` for Render/Vercel ephemeral IPs).
 3. Copy your standard connection string (e.g. `mongodb+srv://<username>:<password>@cluster.mongodb.net/logiroute?retryWrites=true&w=majority`).
 
 #### Step B: Backend API (Render)
+
 1. Connect your GitHub repository to [Render](https://render.com).
 2. Render will automatically detect the root `render.yaml` Blueprint configuration, creating the `logiroute-api` web service.
 3. Configure the required environment variables in the Render dashboard:
@@ -438,13 +441,13 @@ docker compose down -v
    - `FRONTEND_URL`: Your Vercel frontend deployment URL (e.g. `https://logiroute.vercel.app`).
 
 #### Step C: Frontend SPA (Vercel)
+
 1. Import your GitHub repository into [Vercel](https://vercel.com).
 2. Vercel automatically detects Vite and applies the `frontend/vercel.json` SPA rewrite rules.
 3. Configure the environment variables in Vercel project settings:
    - `VITE_API_URL`: Your Render backend REST URL (e.g. `https://logiroute-api.onrender.com/api`).
    - `VITE_SOCKET_URL`: Your Render backend base Socket.IO URL (e.g. `https://logiroute-api.onrender.com`).
 4. Deploy! Client-side routing is fully handled via `vercel.json` and `nginx.conf`.
-
 
 ## Repository structure
 
