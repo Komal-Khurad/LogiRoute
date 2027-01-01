@@ -2,16 +2,24 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Fuel, Navigation, PackageCheck, Sparkles } from 'lucide-react';
 
-const START_X = 195;
-const START_Y = 188;
-const END_X = 345;
-const END_Y = 113;
+// The van starts just in front of the warehouse and stops at the customer's
+// drop-off point, offset from the building so it never drives into it.
+const START_X = 205;
+const START_Y = 220;
+const VAN_END_X = 300;
+const VAN_END_Y = 143;
+// Keep the drop ring clearly visible on the ground in front of the customer house.
+const DROP_X = 355;
+const DROP_Y = 132;
 const CYCLE_DURATION = 6.4;
 
+// All finite delivery animations share this exact repeat schedule.
+// Framer Motion restarts the keyframes itself; no React timer/remount is needed.
 const cycleTransition = {
   duration: CYCLE_DURATION,
   repeat: Infinity,
-  repeatDelay: 0.25,
+  repeatDelay: 0,
+  repeatType: 'loop' as const,
   ease: 'easeInOut' as const,
 };
 
@@ -100,6 +108,8 @@ export const AuthDeliveryScene: React.FC = () => {
             </filter>
           </defs>
 
+          {/* All delivery elements share one restart boundary. */}
+          <g>
           {/* Raised isometric platform */}
           <polygon points="60,165 280,275 280,291 60,181" fill="#022C22" />
           <polygon points="500,165 280,275 280,291 500,181" fill="#064E3B" />
@@ -147,7 +157,7 @@ export const AuthDeliveryScene: React.FC = () => {
           </g>
 
           {/* Drop-off ring: intensifies as the van arrives */}
-          <g transform={`translate(${END_X}, ${END_Y})`}>
+          <g transform={`translate(${DROP_X}, ${DROP_Y})`}>
             <motion.ellipse
               cx="0"
               cy="0"
@@ -176,160 +186,206 @@ export const AuthDeliveryScene: React.FC = () => {
             <circle cx="0" cy="0" r="2.5" fill="#FFFFFF" />
           </g>
 
-          {/* Delivery van travels to the customer and pauses at the drop-off point */}
-          <motion.g
-            initial={{ x: START_X, y: START_Y, scale: 0.78, opacity: 0 }}
-            animate={{
-              x: [START_X, START_X, END_X, END_X, END_X],
-              y: [START_Y, START_Y, END_Y, END_Y, END_Y],
-              scale: [0.78, 1, 1, 1, 0.96],
-              opacity: [0, 1, 1, 1, 0],
-            }}
-            transition={{
-              ...cycleTransition,
-              times: [0, 0.1, 0.7, 0.88, 1],
-              ease: ['easeOut', 'easeInOut', 'linear', 'easeIn'],
-            }}
-          >
-            <motion.g
-              animate={{ y: [0, -1.6, 0] }}
-              transition={{ duration: 0.32, repeat: Infinity, ease: 'easeInOut' }}
-            >
+          {/* Native SVG SMIL drives the van position reliably inside the SVG.
+              Spawns smoothly at warehouse (0 -> 0.08), drives to customer (0.08 -> 0.60),
+              parks during delivery & celebration (0.60 -> 0.90), and cleanly shrinks/vanishes
+              in place at the customer curb (0.90 -> 0.97) before restarting at 1.0. */}
+          <g>
+            <animateTransform
+              attributeName="transform"
+              type="translate"
+              values={`${START_X} ${START_Y}; ${START_X} ${START_Y}; ${VAN_END_X} ${VAN_END_Y}; ${VAN_END_X} ${VAN_END_Y}; ${VAN_END_X} ${VAN_END_Y}`}
+              keyTimes="0;0.10;0.60;0.92;1"
+              dur={`${CYCLE_DURATION}s`}
+              calcMode="spline"
+              keySplines="0.42 0 0.58 1; 0.42 0 0.58 1; 0 0 1 1; 0 0 1 1"
+              repeatCount="indefinite"
+            />
+            <animateTransform
+              attributeName="transform"
+              type="scale"
+              additive="sum"
+              values="0;1;1;1;0"
+              keyTimes="0;0.08;0.60;0.90;0.97"
+              dur={`${CYCLE_DURATION}s`}
+              calcMode="spline"
+              keySplines="0.42 0 0.58 1; 0 0 1 1; 0 0 1 1; 0.42 0 0.58 1"
+              repeatCount="indefinite"
+            />
+            <animate
+              attributeName="opacity"
+              values="0;1;1;1;0"
+              keyTimes="0;0.08;0.60;0.90;0.97"
+              dur={`${CYCLE_DURATION}s`}
+              calcMode="linear"
+              repeatCount="indefinite"
+            />
+            <g>
+              <animateTransform
+                attributeName="transform"
+                type="translate"
+                values="0 0; 0 -1.2; 0 0"
+                dur="0.32s"
+                repeatCount="indefinite"
+              />
               <ellipse cx="0" cy="13" rx="34" ry="15" fill="#022C22" opacity="0.45" />
-
-              {/* Cargo body */}
               <polygon points="-30,2 -6,14 -6,-11 -30,-23" fill="#E7E5E4" />
               <polygon points="-6,14 14,4 14,-21 -6,-11" fill="#F5F5F4" />
               <polygon points="-6,6 14,-4 14,-9 -6,1" fill="#F97316" />
               <polygon points="-30,-23 -10,-33 14,-21 -6,-11" fill="#FFFFFF" />
               <circle cx="-25" cy="1" r="2.2" fill="#EF4444" />
               <circle cx="-11" cy="8" r="2.2" fill="#EF4444" />
-
-              {/* Front cab, windscreen and hood */}
               <polygon points="14,4 30,-4 30,-18 14,-10" fill="#EA580C" />
               <polygon points="14,-10 28,-17 22,-25 8,-18" fill="#1E293B" />
               <polygon points="16,-12 23,-15.5 20,-20 13,-16.5" fill="#BAE6FD" opacity="0.5" />
               <polygon points="8,-18 22,-25 14,-29 0,-22" fill="#F97316" />
               <polygon points="24,-7 35,-12.5 28,-17 17,-11.5" fill="#FB923C" />
-
-              {/* Headlights */}
               <circle cx="32" cy="-9" r="2.6" fill="#FEF08A" />
               <circle cx="25" cy="-5.5" r="2.6" fill="#FEF08A" />
               <polygon points="32,-9 56,-21 48,-26 25,-5.5" fill="url(#headlightCone)" />
-
-              {/* Wheels */}
               <g transform="translate(-16, 10)">
                 <ellipse cx="0" cy="0" rx="5.5" ry="7" fill="#18181B" />
-                <motion.g animate={{ rotate: 360 }} transition={{ duration: 0.7, repeat: Infinity, ease: 'linear' }}>
+                <g>
+                  <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="0.7s" repeatCount="indefinite" />
                   <circle cx="0" cy="0" r="2.8" fill="#D6D3D1" />
                   <line x1="-2.5" y1="0" x2="2.5" y2="0" stroke="#57534E" strokeWidth="1" />
-                </motion.g>
+                </g>
               </g>
               <g transform="translate(18, -7)">
                 <ellipse cx="0" cy="0" rx="5.5" ry="7" fill="#18181B" />
-                <motion.g animate={{ rotate: 360 }} transition={{ duration: 0.7, repeat: Infinity, ease: 'linear' }}>
+                <g>
+                  <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="0.7s" repeatCount="indefinite" />
                   <circle cx="0" cy="0" r="2.8" fill="#D6D3D1" />
                   <line x1="-2.5" y1="0" x2="2.5" y2="0" stroke="#57534E" strokeWidth="1" />
-                </motion.g>
+                </g>
               </g>
-            </motion.g>
-          </motion.g>
+            </g>
+          </g>
 
-          {/* Parcel rises from the van and settles into the customer's drop-off ring */}
-          <motion.g
-            initial={{ x: END_X, y: END_Y, scale: 0, opacity: 0 }}
-            animate={{
-              x: [END_X, END_X, END_X, END_X],
-              y: [END_Y, END_Y - 10, END_Y - 34, END_Y - 30],
-              scale: [0, 0, 1.12, 1],
-              opacity: [0, 0, 1, 1],
-            }}
-            transition={{
-              ...cycleTransition,
-              times: [0, 0.7, 0.81, 0.88],
-              ease: 'easeOut',
-            }}
-          >
-            <ellipse cx="0" cy="8" rx="13" ry="5" fill="#022C22" opacity="0.3" />
-            <polygon points="-11,-12 0,-18 11,-12 0,-6" fill="url(#parcelTop)" />
-            <polygon points="-11,-12 0,-6 0,6 -11,0" fill="#D97706" />
-            <polygon points="11,-12 0,-6 0,6 11,0" fill="#B45309" />
-            <path d="M-2 -17 L-2 -7 L2 -5 L2 -16" fill="#FDE68A" opacity="0.9" />
-          </motion.g>
-
-          {/* Celebration burst around the delivered parcel */}
-          <motion.g
-            initial={{ x: END_X, y: END_Y - 43, scale: 0, opacity: 0 }}
-            animate={{
-              x: END_X,
-              y: END_Y - 43,
-              scale: [0, 0, 1, 1],
-              opacity: [0, 0, 1, 1],
-            }}
-            transition={{ ...cycleTransition, times: [0, 0.78, 0.86, 1], ease: 'backOut' }}
-          >
-            {[
-              { x: -34, y: -13, color: '#FBBF24' },
-              { x: 34, y: -12, color: '#34D399' },
-              { x: -27, y: 15, color: '#FB923C' },
-              { x: 28, y: 16, color: '#A7F3D0' },
-              { x: 0, y: -25, color: '#FDE68A' },
-              { x: 0, y: 23, color: '#FDBA74' },
-            ].map((spark, index) => (
-              <motion.circle
-                key={index}
-                cx={spark.x}
-                cy={spark.y}
-                r="3"
-                fill={spark.color}
-                animate={{ y: [0, index % 2 === 0 ? -5 : 5, 0], scale: [0.7, 1.25, 0.7] }}
-                transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut', delay: index * 0.08 }}
-              />
-            ))}
-          </motion.g>
-
-          {/* Pop-out delivery confirmation overlay */}
-          <motion.g
-            initial={{ x: END_X, y: END_Y - 61, scale: 0, opacity: 0 }}
-            animate={{
-              x: END_X,
-              y: END_Y - 61,
-              scale: [0, 0, 1.12, 1],
-              opacity: [0, 0, 1, 1],
-            }}
-            transition={{
-              ...cycleTransition,
-              times: [0, 0.8, 0.87, 0.91],
-              ease: 'backOut',
-            }}
-          >
-            <motion.rect
-              x="-51"
-              y="-13"
-              width="102"
-              height="26"
-              rx="13"
-              fill="#064E3B"
-              stroke="#6EE7B7"
-              strokeWidth="1.5"
-              filter="url(#deliveryGlow)"
-              animate={{ opacity: [0.9, 1, 0.9] }}
-              transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
+          {/* 3D Kraft Parcel Box (0.62 -> 0.88): Pops upward out of drop-off ring */}
+          <g opacity="0">
+            <animateTransform
+              attributeName="transform"
+              type="translate"
+              values={`${DROP_X} ${DROP_Y}; ${DROP_X} ${DROP_Y}; ${DROP_X} ${DROP_Y - 32}; ${DROP_X} ${DROP_Y}; ${DROP_X} ${DROP_Y}; ${DROP_X} ${DROP_Y}`}
+              keyTimes="0;0.62;0.68;0.84;0.90;1"
+              dur={`${CYCLE_DURATION}s`}
+              calcMode="spline"
+              keySplines="0.42 0 0.58 1; 0.42 0 0.58 1; 0.42 0 0.58 1; 0 0 1 1; 0 0 1 1"
+              repeatCount="indefinite"
             />
-            <circle cx="-37" cy="0" r="7" fill="#10B981" />
-            <path d="M-40 0 L-37 3 L-33 -3" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            <text
-              x="5"
-              y="3.5"
-              textAnchor="middle"
-              fill="#FFFFFF"
-              fontSize="10"
-              fontWeight="900"
-              letterSpacing="0.65"
-            >
-              ✓ DELIVERED
-            </text>
-          </motion.g>
+            <animateTransform
+              attributeName="transform"
+              type="scale"
+              additive="sum"
+              values="0;0;1.15;1;0;0"
+              keyTimes="0;0.62;0.68;0.84;0.90;1"
+              dur={`${CYCLE_DURATION}s`}
+              calcMode="spline"
+              keySplines="0.42 0 0.58 1; 0.42 0 0.58 1; 0.42 0 0.58 1; 0 0 1 1; 0 0 1 1"
+              repeatCount="indefinite"
+            />
+            <animate
+              attributeName="opacity"
+              values="0;0;1;1;0;0"
+              keyTimes="0;0.62;0.68;0.84;0.90;1"
+              dur={`${CYCLE_DURATION}s`}
+              calcMode="linear"
+              repeatCount="indefinite"
+            />
+            <g>
+              <ellipse cx="0" cy="8" rx="13" ry="5" fill="#022C22" opacity="0.3" />
+              <polygon points="-11,-12 0,-18 11,-12 0,-6" fill="url(#parcelTop)" />
+              <polygon points="-11,-12 0,-6 0,6 -11,0" fill="#D97706" />
+              <polygon points="11,-12 0,-6 0,6 11,0" fill="#B45309" />
+              <path d="M-2 -17 L-2 -7 L2 -5 L2 -16" fill="#FDE68A" opacity="0.9" />
+            </g>
+          </g>
+
+          {/* Celebration Sparkles & ✓ DELIVERED Pill (0.68 -> 0.90): Burst outward and pop up above the parcel */}
+          <g opacity="0">
+            <animateTransform
+              attributeName="transform"
+              type="translate"
+              values={`${DROP_X} ${DROP_Y - 58}; ${DROP_X} ${DROP_Y - 58}; ${DROP_X} ${DROP_Y - 58}; ${DROP_X} ${DROP_Y - 58}; ${DROP_X} ${DROP_Y - 58}; ${DROP_X} ${DROP_Y - 58}`}
+              keyTimes="0;0.62;0.68;0.84;0.90;1"
+              dur={`${CYCLE_DURATION}s`}
+              calcMode="linear"
+              repeatCount="indefinite"
+            />
+            <animateTransform
+              attributeName="transform"
+              type="scale"
+              additive="sum"
+              values="0;0;1;1;0;0"
+              keyTimes="0;0.62;0.68;0.84;0.90;1"
+              dur={`${CYCLE_DURATION}s`}
+              calcMode="spline"
+              keySplines="0.42 0 0.58 1; 0.42 0 0.58 1; 0.42 0 0.58 1; 0 0 1 1; 0 0 1 1"
+              repeatCount="indefinite"
+            />
+            <animate
+              attributeName="opacity"
+              values="0;0;1;1;0;0"
+              keyTimes="0;0.62;0.68;0.84;0.90;1"
+              dur={`${CYCLE_DURATION}s`}
+              calcMode="linear"
+              repeatCount="indefinite"
+            />
+            <g>
+              {/* Celebration sparkles */}
+              <g transform="translate(0, 15)">
+                {[
+                  { x: -34, y: -13, color: '#FBBF24' },
+                  { x: 34, y: -12, color: '#34D399' },
+                  { x: -27, y: 15, color: '#FB923C' },
+                  { x: 28, y: 16, color: '#A7F3D0' },
+                  { x: 0, y: -25, color: '#FDE68A' },
+                  { x: 0, y: 23, color: '#FDBA74' },
+                ].map((spark, index) => (
+                  <motion.circle
+                    key={index}
+                    cx={spark.x}
+                    cy={spark.y}
+                    r="3"
+                    fill={spark.color}
+                    animate={{ y: [0, index % 2 === 0 ? -5 : 5, 0], scale: [0.7, 1.25, 0.7] }}
+                    transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut', delay: index * 0.08 }}
+                  />
+                ))}
+              </g>
+
+              {/* ✓ DELIVERED Badge Pill */}
+              <g transform="translate(0, -3)">
+                <rect
+                  x="-51"
+                  y="-13"
+                  width="102"
+                  height="26"
+                  rx="13"
+                  fill="#064E3B"
+                  stroke="#6EE7B7"
+                  strokeWidth="1.5"
+                  filter="url(#deliveryGlow)"
+                />
+                <circle cx="-37" cy="0" r="7" fill="#10B981" />
+                <path d="M-40 0 L-37 3 L-33 -3" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                <text
+                  x="5"
+                  y="3.5"
+                  textAnchor="middle"
+                  fill="#FFFFFF"
+                  fontSize="10"
+                  fontWeight="900"
+                  letterSpacing="0.65"
+                >
+                  ✓ DELIVERED
+                </text>
+              </g>
+            </g>
+          </g>
+          </g>
+
         </svg>
       </motion.div>
 
@@ -337,8 +393,8 @@ export const AuthDeliveryScene: React.FC = () => {
       <motion.div
         aria-hidden="true"
         initial={{ opacity: 0, y: 8, scale: 0.85 }}
-        animate={{ opacity: [0, 0, 1, 1], y: [8, 8, 0, 0], scale: [0.85, 0.85, 1.04, 1] }}
-        transition={{ ...cycleTransition, times: [0, 0.8, 0.88, 1], ease: 'backOut' }}
+        animate={{ opacity: [0, 0, 1, 1, 0], y: [8, 8, 0, 0, 8], scale: [0.85, 0.85, 1.04, 1, 0.85] }}
+        transition={{ ...cycleTransition, times: [0, 0.8, 0.88, 0.94, 1], ease: 'backOut' }}
         className="pointer-events-none absolute bottom-8 right-2 z-20 flex items-center gap-1.5 rounded-full border border-emerald-300/60 bg-emerald-950/95 px-3 py-1.5 text-[10px] font-extrabold tracking-wider text-emerald-50 shadow-[0_0_22px_rgba(16,185,129,0.35)]"
       >
         <PackageCheck className="h-3.5 w-3.5 text-emerald-300" />
