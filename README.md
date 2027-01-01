@@ -2,19 +2,28 @@
 
 ### A live dispatch control tower for last-mile delivery operations
 
-LogiRoute is a role-based logistics operations platform connecting dispatch managers, delivery drivers, and customers in one workspace. It brings together shipment management, driver availability, geospatial territory checks, live location updates, proof of delivery, and operational analytics.
+[![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-logiroute--one.vercel.app-00C7B7?style=for-the-badge&logo=vercel&logoColor=white)](https://logiroute-one.vercel.app)
+[![GitHub Repository](https://img.shields.io/badge/GitHub-Komal--Khurad%2FLogiRoute-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Komal-Khurad/LogiRoute)
 
-The project demonstrates an end-to-end full-stack implementation using a React and TypeScript frontend, NestJS REST API, MongoDB persistence and geospatial queries, JWT-based authentication, and Socket.IO events for live operational updates. A local demo-data mode also makes the frontend explorable when the API is unavailable.
+> **Live Deployment Note:** The backend API is hosted on Render’s free tier and may take approximately 30 seconds to spin up on an initial cold request if it has been idle.
 
-> **Project focus:** make last-mile delivery operations easier to coordinate, monitor, and understand.
+LogiRoute is a production-grade, role-based logistics operations platform connecting dispatch managers, delivery drivers, and customers in one real-time workspace. It unifies shipment booking, driver eligibility and geofencing, geospatial route dispatch, live location telemetry via Socket.IO, OTP-secured proof of delivery, and operational analytics.
 
-![NestJS](https://img.shields.io/badge/NestJS-Framework-E0234E?logo=nestjs&logoColor=white)
-![React](https://img.shields.io/badge/React-Frontend-61DAFB?logo=react&logoColor=20232A)
-![TypeScript](https://img.shields.io/badge/TypeScript-Language-3178C6?logo=typescript&logoColor=white)
-![MongoDB](https://img.shields.io/badge/MongoDB-Database-47A248?logo=mongodb&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-Build%20tool-646CFF?logo=vite&logoColor=white)
-![Leaflet](https://img.shields.io/badge/Leaflet-Maps-199900?logo=leaflet&logoColor=white)
-![Socket.IO](https://img.shields.io/badge/Socket.IO-Realtime-010101?logo=socket.io&logoColor=white)
+The application is built using a decoupled React 19 + TypeScript (Vite + Tailwind CSS v4) frontend and a NestJS 12 REST & WebSocket backend backed by MongoDB Mongoose with geospatial indexing.
+
+---
+
+## Technology Stack
+
+[![NestJS](https://img.shields.io/badge/NestJS-12.0-E0234E?style=for-the-badge&logo=nestjs&logoColor=white)](https://nestjs.com/)
+[![React](https://img.shields.io/badge/React-19.3-61DAFB?style=for-the-badge&logo=react&logoColor=20232A)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x/7.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![MongoDB](https://img.shields.io/badge/MongoDB-7.x_Mongoose-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
+[![Vite](https://img.shields.io/badge/Vite-8.4-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.3-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Leaflet](https://img.shields.io/badge/Leaflet-1.9-199900?style=for-the-badge&logo=leaflet&logoColor=white)](https://leafletjs.com/)
+[![Socket.IO](https://img.shields.io/badge/Socket.IO-4.8-010101?style=for-the-badge&logo=socket.io&logoColor=white)](https://socket.io/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
 
 ---
 
