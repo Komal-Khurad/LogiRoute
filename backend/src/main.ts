@@ -8,13 +8,28 @@ import { AppModule } from './app.module.js';
 async function bootstrapWorker() {
   const app = await NestFactory.create(AppModule);
   
-  const rawOrigins = process.env.FRONTEND_URL || 'http://localhost:5173';
-  const origins = rawOrigins.split(',').map((o) => o.trim()).filter(Boolean);
+  // const rawOrigins = process.env.FRONTEND_URL || 'http://localhost:5173';
+  // const origins = rawOrigins.split(',').map((o) => o.trim()).filter(Boolean);
 
-  app.enableCors({
-    origin: origins.length === 1 ? origins[0] : origins,
-    credentials: true,
-  });
+  // app.enableCors({
+  //   origin: origins.length === 1 ? origins[0] : origins,
+  //   credentials: true,
+  // });
+  const rawOrigins =
+  process.env.FRONTEND_URL || 'http://localhost:5173';
+
+const allowedOrigins = rawOrigins
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+app.enableCors({
+  origin: allowedOrigins,
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 204,
+});
 
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
