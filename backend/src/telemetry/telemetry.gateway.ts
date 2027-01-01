@@ -18,7 +18,15 @@ export interface ShipmentStatusEvent {
   updatedAt: string;
 }
 
-@WebSocketGateway({ cors: { origin: 'http://localhost:5173' } })
+const rawOrigins = process.env.FRONTEND_URL || 'http://localhost:5173';
+const origins = rawOrigins.split(',').map((o) => o.trim()).filter(Boolean);
+
+@WebSocketGateway({
+  cors: {
+    origin: origins.length === 1 ? origins[0] : origins,
+    credentials: true,
+  },
+})
 export class TelemetryGateway {
   @WebSocketServer()
   private server?: Server;
@@ -31,3 +39,4 @@ export class TelemetryGateway {
     this.server?.emit('shipmentStatusUpdated', event);
   }
 }
+

@@ -390,6 +390,53 @@ The documented HTTP integration scenarios include:
 | Frontend | `npm run lint` | Lint frontend source. |
 | Frontend | `npm run preview` | Preview a production build. |
 
+## Deployment (Docker & Cloud)
+
+LogiRoute includes ready-to-use configurations for both 1-command local container orchestration via Docker Compose and production cloud deployment on **Vercel** (frontend), **Render** (backend), and **MongoDB Atlas** (database).
+
+### 1. Local Container Orchestration (Docker Compose)
+
+To run MongoDB, the NestJS backend, and the Nginx-served React frontend together locally:
+
+```bash
+docker compose up --build
+```
+
+- **Frontend:** `http://localhost:3000`
+- **Backend API:** `http://localhost:5000/api`
+- **MongoDB:** `mongodb://localhost:27017/logiroute`
+
+To stop and remove containers and volumes:
+```bash
+docker compose down -v
+```
+
+---
+
+### 2. Cloud Production Deployment Guide
+
+#### Step A: Database (MongoDB Atlas)
+1. Create a free or dedicated cluster on [MongoDB Atlas](https://www.mongodb.com/cloud/atlas).
+2. Create a database user and whitelist your production server IPs (or `0.0.0.0/0` for Render/Vercel ephemeral IPs).
+3. Copy your standard connection string (e.g. `mongodb+srv://<username>:<password>@cluster.mongodb.net/logiroute?retryWrites=true&w=majority`).
+
+#### Step B: Backend API (Render)
+1. Connect your GitHub repository to [Render](https://render.com).
+2. Render will automatically detect the root `render.yaml` Blueprint configuration, creating the `logiroute-api` web service.
+3. Configure the required environment variables in the Render dashboard:
+   - `MONGO_URI`: Your MongoDB Atlas connection string.
+   - `JWT_SECRET`: A secure private production secret key.
+   - `FRONTEND_URL`: Your Vercel frontend deployment URL (e.g. `https://logiroute.vercel.app`).
+
+#### Step C: Frontend SPA (Vercel)
+1. Import your GitHub repository into [Vercel](https://vercel.com).
+2. Vercel automatically detects Vite and applies the `frontend/vercel.json` SPA rewrite rules.
+3. Configure the environment variables in Vercel project settings:
+   - `VITE_API_URL`: Your Render backend REST URL (e.g. `https://logiroute-api.onrender.com/api`).
+   - `VITE_SOCKET_URL`: Your Render backend base Socket.IO URL (e.g. `https://logiroute-api.onrender.com`).
+4. Deploy! Client-side routing is fully handled via `vercel.json` and `nginx.conf`.
+
+
 ## Repository structure
 
 ```text
